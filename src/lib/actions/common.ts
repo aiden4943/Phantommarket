@@ -16,6 +16,11 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   withdrawalFee: 2.5,
   gasFee: 1.5,
   swapFeePct: 5,
+  minTradeAmount: 10,
+  maxTradeAmount: 10000,
+  maxSignalProfitPct: 1000,
+  maxSignalLossPct: 100,
+  minSignalResultPct: 0.5,
   defaultSignalDurations: [5, 15, 30, 60],
   depositAddress: 'VIRT-DESK-LEDGER-01',
   depositNetwork: 'Virtual Practice Ledger (USD Credit)',
@@ -38,6 +43,31 @@ export function normalizePlatformSettings(raw?: Record<string, unknown> | null):
       : rawNet;
   const rawSwapFee = Number(merged.swapFeePct);
   const swapFeePct = Number.isFinite(rawSwapFee) ? Math.min(50, Math.max(0, rawSwapFee)) : 5;
+  const rawMinTrade = Number(merged.minTradeAmount);
+  const minTradeAmount =
+    Number.isFinite(rawMinTrade) && rawMinTrade > 0
+      ? rawMinTrade
+      : DEFAULT_PLATFORM_SETTINGS.minTradeAmount;
+  const rawMaxTrade = Number(merged.maxTradeAmount);
+  const maxTradeAmount =
+    Number.isFinite(rawMaxTrade) && rawMaxTrade >= minTradeAmount
+      ? rawMaxTrade
+      : Math.max(minTradeAmount, DEFAULT_PLATFORM_SETTINGS.maxTradeAmount);
+  const rawMinResult = Number(merged.minSignalResultPct);
+  const minSignalResultPct =
+    Number.isFinite(rawMinResult) && rawMinResult > 0
+      ? rawMinResult
+      : DEFAULT_PLATFORM_SETTINGS.minSignalResultPct;
+  const rawMaxProfit = Number(merged.maxSignalProfitPct);
+  const maxSignalProfitPct =
+    Number.isFinite(rawMaxProfit) && rawMaxProfit > 0
+      ? Math.max(minSignalResultPct, rawMaxProfit)
+      : Math.max(minSignalResultPct, DEFAULT_PLATFORM_SETTINGS.maxSignalProfitPct);
+  const rawMaxLoss = Number(merged.maxSignalLossPct);
+  const maxSignalLossPct =
+    Number.isFinite(rawMaxLoss)
+      ? Math.min(100, Math.max(1, rawMaxLoss))
+      : DEFAULT_PLATFORM_SETTINGS.maxSignalLossPct;
   const rawDurations = Array.isArray(merged.defaultSignalDurations)
     ? merged.defaultSignalDurations
         .map((d) => Math.round(Number(d)))
@@ -56,6 +86,11 @@ export function normalizePlatformSettings(raw?: Record<string, unknown> | null):
     withdrawalFee: Number(merged.withdrawalFee ?? DEFAULT_PLATFORM_SETTINGS.withdrawalFee),
     gasFee: Number(merged.gasFee ?? DEFAULT_PLATFORM_SETTINGS.gasFee),
     swapFeePct,
+    minTradeAmount,
+    maxTradeAmount,
+    maxSignalProfitPct,
+    maxSignalLossPct,
+    minSignalResultPct,
     defaultSignalDurations,
     depositAddress,
     depositNetwork,

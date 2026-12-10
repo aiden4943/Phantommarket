@@ -64,6 +64,11 @@ export interface PlatformSettings {
   withdrawalFee: number;
   gasFee: number;
   swapFeePct: number;
+  minTradeAmount: number;
+  maxTradeAmount: number;
+  maxSignalProfitPct: number;
+  maxSignalLossPct: number;
+  minSignalResultPct: number;
   defaultSignalDurations: number[];
   depositAddress: string;
   depositNetwork: string;

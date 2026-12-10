@@ -13,8 +13,8 @@ import {
 import { db } from '../firebase';
 import {
   computeRequiredBalanceUsd,
-  computeScenarioPnl,
   computeScenarioTargetPrice,
+  computeSignalSettlement,
   getSignalCreatedAtMs,
   getSignalExpiresAtMs,
 } from '../signalScenario';
@@ -22,6 +22,7 @@ import type { SignalData } from '../../types';
 import {
   asActionError,
   createNotification,
+  normalizePlatformSettings,
   pushAdminFeed,
   requireAuthUser,
   safeNum,
@@ -123,15 +124,31 @@ export async function openOrder(params: {
     const coinId = sanitizeId(params.coinId, 'coin');
     const side = params.side === 'sell' ? 'sell' : 'buy';
     const orderType = params.orderType === 'limit' ? 'limit' : 'market';
-    const sizeUsd = safeNum(params.sizeUsd, 5, 2000000, 'position size');
+    const settingsRef = doc(db, 'settings', 'platform');
+    const [coinSnap, settingsSnap] = await Promise.all([
+      getDoc(doc(db, 'coins', coinId)),
+      getDoc(settingsRef),
+    ]);
+    const platformSettings = normalizePlatformSettings(
+      settingsSnap.exists() ? (settingsSnap.data() as Record<string, unknown>) : null
+    );
+    const rawSize = Number(params.sizeUsd);
+    if (
+      !Number.isFinite(rawSize) ||
+      rawSize < platformSettings.minTradeAmount ||
+      rawSize > platformSettings.maxTradeAmount
+    ) {
+      throw new Error(
+        `Trade amount must be between $${platformSettings.minTradeAmount} and $${platformSettings.maxTradeAmount}.`
+      );
+    }
+    const sizeUsd = rawSize;
     const leverage = safeNum(params.leverage, 1, 200, 'leverage');
     const marketPrice = safeNum(params.marketPrice, 0.000001, 10000000, 'market price');
     const limitPrice = orderType === 'limit' ? safeNum(params.limitPrice, 0.000001, 10000000, 'limit price') : null;
     const takeProfit = params.takeProfit ? safeNum(params.takeProfit, 0.000001, 10000000, 'take profit') : null;
     const stopLoss = params.stopLoss ? safeNum(params.stopLoss, 0.000001, 10000000, 'stop loss') : null;
     const signalId = sanitizeText(params.signalId, 128, '');
-
-    const coinSnap = await getDoc(doc(db, 'coins', coinId));
     const coinData = coinSnap.exists() ? coinSnap.data() : null;
     const maxLev = Number(coinData?.maxLeverage ?? 100);
     if (leverage > maxLev) {
@@ -268,6 +285,7 @@ export async function enterSignalTrade(params: {
     const partRef = doc(db, 'signals', signalId, 'participants', user.uid);
     const userRef = doc(db, 'users', user.uid);
     const walletRef = doc(db, 'users', user.uid, 'private', 'wallet');
+    const settingsRef = doc(db, 'settings', 'platform');
     const posRef = doc(collection(db, 'positions'));
 
     let actorUsername = 'Trader';
@@ -278,12 +296,16 @@ export async function enterSignalTrade(params: {
     let leverage = 10;
 
     await runTransaction(db, async (tx) => {
-      const [sigSnap, partSnap, userSnap, walletSnap] = await Promise.all([
+      const [sigSnap, partSnap, userSnap, walletSnap, settingsSnap] = await Promise.all([
         tx.get(signalRef),
         tx.get(partRef),
         tx.get(userRef),
         tx.get(walletRef),
+        tx.get(settingsRef),
       ]);
+      const platformSettings = normalizePlatformSettings(
+        settingsSnap.exists() ? (settingsSnap.data() as Record<string, unknown>) : null
+      );
 
       if (!sigSnap.exists()) throw new Error('Signal not found.');
       const sig = sigSnap.data() as SignalData;
@@ -309,8 +331,14 @@ export async function enterSignalTrade(params: {
       entryPrice = Number(sig.entry);
       const requiredUnits = Number(sig.requiredUnits || 1);
       stakeUsd = Number(sig.requiredBalanceUsd || computeRequiredBalanceUsd(requiredUnits, entryPrice));
-      if (stakeUsd < 0.5) {
-        throw new Error('Signal stake must be at least $0.50.');
+      if (
+        !Number.isFinite(stakeUsd) ||
+        stakeUsd < platformSettings.minTradeAmount ||
+        stakeUsd > platformSettings.maxTradeAmount
+      ) {
+        throw new Error(
+          `Signal stake ($${stakeUsd.toFixed(2)}) must be between $${platformSettings.minTradeAmount} and $${platformSettings.maxTradeAmount}.`
+        );
       }
 
       const mainBal = Number(walletSnap.data().mainBalance || 0);
@@ -546,13 +574,24 @@ export async function closePosition(params: {
         const w = wSnap.data() || {};
         actorUsername = String(u.username || 'Trader');
         const marginUsed = Number(p.marginUsed);
-        settledPnl = computeScenarioPnl({ marginUsed, scenarioOutcome, scenarioPct });
-        const fullLoss = scenarioOutcome === 'loss' && scenarioPct >= 100;
-        const returnedMargin = fullLoss ? 0 : marginUsed;
+        const settlement = computeSignalSettlement({
+          stakeUsd: marginUsed,
+          scenarioOutcome,
+          scenarioPct,
+        });
+        settledPnl = settlement.pnl;
+        const returnedMargin = settlement.returnedToMain;
+        const profitDelta = settlement.profitDelta;
+        const fullLoss = scenarioOutcome === 'loss' && returnedMargin <= 0;
+        const nextMainBal = Math.max(0, Number((Number(w.mainBalance || 0) + returnedMargin).toFixed(2)));
+        const nextProfitBal = Math.max(
+          0,
+          Number((Number(w.tradeProfitBalance || 0) + profitDelta).toFixed(2))
+        );
 
         tx.update(walletRef, {
-          mainBalance: Number((Number(w.mainBalance || 0) + returnedMargin).toFixed(2)),
-          tradeProfitBalance: Number((Number(w.tradeProfitBalance || 0) + settledPnl).toFixed(2)),
+          mainBalance: nextMainBal,
+          tradeProfitBalance: nextProfitBal,
           lastOpType: 'trade_close',
           lastOpRef: posId,
           updatedAt: serverTimestamp(),
@@ -571,7 +610,7 @@ export async function closePosition(params: {
           status: fullLoss ? 'liquidated' : 'closed',
           closePrice: targetExit,
           realizedPnl: settledPnl,
-          lastSettledPnl: settledPnl,
+          lastSettledPnl: profitDelta,
           closedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -603,10 +642,13 @@ export async function closePosition(params: {
           uid: user.uid,
           username: actorUsername,
           type: 'trade_close',
-          amount: settledPnl,
-          balanceType: 'profit',
+          amount: settledPnl >= 0 ? settledPnl : returnedMargin,
+          balanceType: settledPnl >= 0 ? 'profit' : 'main',
           status: 'completed',
-          note: `${String(p.symbol)} Training Scenario settled (${settledPnl >= 0 ? '+' : ''}$${settledPnl.toFixed(2)})`,
+          note:
+            settledPnl >= 0
+              ? `${String(p.symbol)} Training Scenario settled (+$${settledPnl.toFixed(2)} to Trade Profit Balance)`
+              : `${String(p.symbol)} Training Scenario settled (-$${Math.abs(settledPnl).toFixed(2)}, $${returnedMargin.toFixed(2)} returned to Main Balance)`,
           counterpartyUsername: '',
           createdAt: serverTimestamp(),
         });
@@ -833,13 +875,24 @@ export async function syncPositions(pricesMap: Record<string, number>): Promise<
           const fu = freshUser.data() || {};
           const fw = freshWallet.data() || {};
           const marginUsed = Number(fp.marginUsed);
-          const pnl = computeScenarioPnl({ marginUsed, scenarioOutcome, scenarioPct });
-          const fullLoss = scenarioOutcome === 'loss' && scenarioPct >= 100;
-          const returnedMargin = fullLoss ? 0 : marginUsed;
+          const settlement = computeSignalSettlement({
+            stakeUsd: marginUsed,
+            scenarioOutcome,
+            scenarioPct,
+          });
+          const pnl = settlement.pnl;
+          const profitDelta = settlement.profitDelta;
+          const returnedMargin = settlement.returnedToMain;
+          const fullLoss = scenarioOutcome === 'loss' && returnedMargin <= 0;
+          const nextMainBal = Math.max(0, Number((Number(fw.mainBalance || 0) + returnedMargin).toFixed(2)));
+          const nextProfitBal = Math.max(
+            0,
+            Number((Number(fw.tradeProfitBalance || 0) + profitDelta).toFixed(2))
+          );
 
           tx.update(walletRef, {
-            mainBalance: Number((Number(fw.mainBalance || 0) + returnedMargin).toFixed(2)),
-            tradeProfitBalance: Number((Number(fw.tradeProfitBalance || 0) + pnl).toFixed(2)),
+            mainBalance: nextMainBal,
+            tradeProfitBalance: nextProfitBal,
             lastOpType: 'trade_close',
             lastOpRef: docSnap.id,
             updatedAt: serverTimestamp(),
@@ -858,7 +911,7 @@ export async function syncPositions(pricesMap: Record<string, number>): Promise<
             status: fullLoss ? 'liquidated' : 'closed',
             closePrice: targetExit,
             realizedPnl: pnl,
-            lastSettledPnl: pnl,
+            lastSettledPnl: profitDelta,
             closedAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -890,17 +943,23 @@ export async function syncPositions(pricesMap: Record<string, number>): Promise<
             uid: user.uid,
             username: fu.username || 'Trader',
             type: 'trade_close',
-            amount: pnl,
-            balanceType: 'profit',
+            amount: pnl >= 0 ? pnl : returnedMargin,
+            balanceType: pnl >= 0 ? 'profit' : 'main',
             status: 'completed',
-            note: `${String(fp.symbol)} Training Scenario settled (${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)})`,
+            note:
+              pnl >= 0
+                ? `${String(fp.symbol)} Training Scenario settled (+$${pnl.toFixed(2)} to Trade Profit Balance)`
+                : `${String(fp.symbol)} Training Scenario settled (-$${Math.abs(pnl).toFixed(2)}, $${returnedMargin.toFixed(2)} returned to Main Balance)`,
             counterpartyUsername: '',
             createdAt: serverTimestamp(),
           });
           tx.set(doc(collection(db, 'notifications')), {
             uid: user.uid,
             title: 'Training Signal Settled',
-            message: `${fp.symbol} scenario ended at $${targetExit} (${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)} to Trade Profit Balance).`,
+            message:
+              pnl >= 0
+                ? `${fp.symbol} scenario ended at $${targetExit} (+$${pnl.toFixed(2)} to Trade Profit Balance).`
+                : `${fp.symbol} scenario ended at $${targetExit} (-$${Math.abs(pnl).toFixed(2)}, $${returnedMargin.toFixed(2)} returned to Main Balance).`,
             type: 'trade_close',
             read: false,
             link: '/positions',

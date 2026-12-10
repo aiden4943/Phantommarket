@@ -31,6 +31,7 @@ import { db } from '../firebase';
 import {
   asActionError,
   createNotification,
+  normalizePlatformSettings,
   pushAdminFeed,
   pushAuditLog,
   requireAuthUser,
@@ -667,18 +668,52 @@ export async function adminDropSignal(params: {
     const pair = sanitizeText(params.pair, 24, 'BTC/USDT').toUpperCase();
     const coinId = sanitizeId(params.coinId || pair.replace('/', ''), 'coinId');
     const direction = params.direction === 'sell' ? 'sell' : 'buy';
+    const settingsSnap = await getDoc(doc(db, 'settings', 'platform'));
+    const platformSettings = normalizePlatformSettings(
+      settingsSnap.exists() ? (settingsSnap.data() as Record<string, unknown>) : null
+    );
+
     const entry = safeNum(params.entry, 0.000001, 10000000, 'entry price');
     const takeProfit = safeNum(params.takeProfit, 0.000001, 10000000, 'take profit');
     const stopLoss = safeNum(params.stopLoss, 0.000001, 10000000, 'stop loss');
+    if (direction === 'buy') {
+      if (stopLoss >= entry || takeProfit <= entry) {
+        throw new Error('For Buy / Long, Stop must be below Entry and Target must be above Entry.');
+      }
+    } else {
+      if (takeProfit >= entry || stopLoss <= entry) {
+        throw new Error('For Sell / Short, Target must be below Entry and Stop must be above Entry.');
+      }
+    }
+
     const leverage = safeNum(params.leverage || 10, 1, 200, 'leverage');
     const durationMinutes = Math.round(safeNum(params.durationMinutes || 15, 1, 1440, 'duration (minutes)'));
-    const requiredUnits = safeNum(params.requiredUnits || 1, 0.0001, 1000000, 'required units');
+    const rawUnits = Number(params.requiredUnits);
+    if (!Number.isFinite(rawUnits) || rawUnits <= 0) {
+      throw new Error('Enter required units');
+    }
+    const requiredUnits = safeNum(rawUnits, 0.000001, 1000000, 'required units');
     const scenarioOutcome = params.scenarioOutcome === 'loss' ? 'loss' : 'profit';
-    const maxPct = scenarioOutcome === 'loss' ? 100 : 1000;
-    const scenarioPct = safeNum(params.scenarioPct, 0.5, maxPct, 'scenario percentage');
+    const minPct = platformSettings.minSignalResultPct;
+    const maxPct =
+      scenarioOutcome === 'loss'
+        ? platformSettings.maxSignalLossPct
+        : platformSettings.maxSignalProfitPct;
+    const rawPct = Number(params.scenarioPct);
+    if (!Number.isFinite(rawPct) || rawPct < minPct || rawPct > maxPct) {
+      throw new Error(
+        `Result % must be between ${minPct}% and ${maxPct}% for ${scenarioOutcome === 'loss' ? 'Loss' : 'Profit'}.`
+      );
+    }
+    const scenarioPct = rawPct;
     const requiredBalanceUsd = computeRequiredBalanceUsd(requiredUnits, entry);
-    if (requiredBalanceUsd < 0.5) {
-      throw new Error('Required stake (units × entry price) must be at least $0.50.');
+    if (
+      requiredBalanceUsd < platformSettings.minTradeAmount ||
+      requiredBalanceUsd > platformSettings.maxTradeAmount
+    ) {
+      throw new Error(
+        `Required Main Balance ($${requiredBalanceUsd.toFixed(2)}) must be between $${platformSettings.minTradeAmount} and $${platformSettings.maxTradeAmount}.`
+      );
     }
 
     const note = sanitizeText(params.note, 280, '');

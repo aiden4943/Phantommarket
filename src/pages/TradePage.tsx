@@ -32,7 +32,7 @@ import {
 import type { PositionRecord, SignalData, SignalParticipant } from '../types';
 
 export const TradePage: React.FC = () => {
-  const { user, wallet, walletLoading } = useAuth();
+  const { user, wallet, walletLoading, settings } = useAuth();
   const { coins, getTicker } = useMarketPrices();
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -165,13 +165,21 @@ export const TradePage: React.FC = () => {
         : execPrice * (1 + 0.85 / leverage)
       : 0;
 
+  const minTradeAmount = Number(settings.minTradeAmount);
+  const maxTradeAmount = Number(settings.maxTradeAmount);
+  const outOfTradeLimits =
+    numericInput > 0 && (sizeUsd < minTradeAmount || sizeUsd > maxTradeAmount);
+
   const applyAllocationPct = (pct: number) => {
     const avail = Math.max(0, wallet?.mainBalance ?? 0);
-    const maxNotional = (avail * pct * leverage) / (1 + leverage * 0.0008);
+    const maxNotional = Math.min(
+      maxTradeAmount,
+      (avail * pct * leverage) / (1 + leverage * 0.0008)
+    );
     if (sizeUnit === 'usd') {
-      setSizeInput(Math.max(5, Math.floor(maxNotional * 100) / 100).toFixed(2));
+      setSizeInput(Math.max(minTradeAmount, Math.floor(maxNotional * 100) / 100).toFixed(2));
     } else if (livePrice > 0) {
-      setSizeInput((maxNotional / livePrice).toFixed(4));
+      setSizeInput((Math.max(minTradeAmount, maxNotional) / livePrice).toFixed(4));
     }
   };
 
@@ -183,8 +191,11 @@ export const TradePage: React.FC = () => {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sizeUsd < 5) {
-      showToast('Minimum order notional size is $5.00.', 'error');
+    if (sizeUsd < minTradeAmount || sizeUsd > maxTradeAmount) {
+      showToast(
+        `Trade amount must be between ${formatUsd(minTradeAmount)} and ${formatUsd(maxTradeAmount)}.`,
+        'error'
+      );
       return;
     }
     if (orderType === 'limit' && (!Number(limitPrice) || Number(limitPrice) <= 0)) {
@@ -467,6 +478,13 @@ export const TradePage: React.FC = () => {
               <div className="flex items-center justify-between text-[11px] font-mono-tabular text-zinc-500">
                 <span>Notional: {formatUsd(sizeUsd)}</span>
                 <span>{estLots.toFixed(4)} units</span>
+              </div>
+              <div
+                className={`text-[11px] font-mono-tabular ${
+                  outOfTradeLimits ? 'text-[#EF4444]' : 'text-zinc-500'
+                }`}
+              >
+                Trade limits: {formatUsd(minTradeAmount)} – {formatUsd(maxTradeAmount)}
               </div>
             </div>
 

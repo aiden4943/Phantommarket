@@ -683,6 +683,11 @@ export async function updatePlatformSettings(params: {
   withdrawalFee: number;
   gasFee: number;
   swapFeePct: number;
+  minTradeAmount: number;
+  maxTradeAmount: number;
+  maxSignalProfitPct: number;
+  maxSignalLossPct: number;
+  minSignalResultPct: number;
   defaultSignalDurations: number[];
   depositAddress: string;
   depositNetwork: string;
@@ -703,6 +708,20 @@ export async function updatePlatformSettings(params: {
         ).sort((a, b) => a - b)
       : [5, 15, 30, 60];
 
+    const minTradeAmount = safeNum(params.minTradeAmount, 0.01, 1000000, 'minimum trade amount');
+    const maxTradeAmount = safeNum(params.maxTradeAmount, minTradeAmount, 100000000, 'maximum trade amount');
+    const minSignalResultPct = safeNum(params.minSignalResultPct, 0.01, 100, 'minimum result %');
+    const maxSignalLossPct = safeNum(params.maxSignalLossPct, 1, 100, 'maximum loss % per signal');
+    const maxSignalProfitPct = safeNum(
+      params.maxSignalProfitPct,
+      minSignalResultPct,
+      100000000,
+      'maximum profit % per signal'
+    );
+    if (minSignalResultPct > maxSignalLossPct) {
+      throw new Error('Minimum result % cannot exceed maximum loss % per signal.');
+    }
+
     const nextSettings = {
       minDeposit: safeNum(params.minDeposit, 1, 100000, 'min deposit'),
       maxDeposit: safeNum(params.maxDeposit, 10, 10000000, 'max deposit'),
@@ -711,6 +730,11 @@ export async function updatePlatformSettings(params: {
       withdrawalFee: safeNum(params.withdrawalFee, 0, 5000, 'withdrawal fee'),
       gasFee: safeNum(params.gasFee, 0, 5000, 'gas fee'),
       swapFeePct: safeNum(params.swapFeePct, 0, 50, 'swap fee %'),
+      minTradeAmount,
+      maxTradeAmount,
+      maxSignalProfitPct,
+      maxSignalLossPct,
+      minSignalResultPct,
       defaultSignalDurations: cleanedDurations.length > 0 ? cleanedDurations : [5, 15, 30, 60],
       depositAddress: sanitizeText(params.depositAddress, 256, DEFAULT_PLATFORM_SETTINGS.depositAddress),
       depositNetwork: sanitizeText(params.depositNetwork, 64, DEFAULT_PLATFORM_SETTINGS.depositNetwork),
@@ -725,7 +749,7 @@ export async function updatePlatformSettings(params: {
       adminUsername,
       action: 'update_settings',
       targetId: 'platform',
-      details: `Updated platform settings (swap fee ${nextSettings.swapFeePct}%)`,
+      details: `Updated platform settings (trade $${minTradeAmount}-$${maxTradeAmount}, signal ${minSignalResultPct}% / +${maxSignalProfitPct}% / -${maxSignalLossPct}%)`,
     });
   } catch (err) {
     throw asActionError(err);

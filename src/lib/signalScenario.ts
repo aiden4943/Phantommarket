@@ -72,7 +72,10 @@ export function computeScenarioTargetPrice(params: {
 }): number {
   const { side, entryPrice, leverage, scenarioOutcome, scenarioPct } = params;
   const lev = Math.max(1, Number(leverage || 1));
-  const safePct = scenarioOutcome === 'loss' ? Math.min(99, Math.max(0.5, scenarioPct)) : Math.max(0.5, scenarioPct);
+  const safePct =
+    scenarioOutcome === 'loss'
+      ? Math.min(100, Math.max(0, Number(scenarioPct || 0)))
+      : Math.max(0, Number(scenarioPct || 0));
   const signedRoe = scenarioOutcome === 'profit' ? safePct / 100 : -safePct / 100;
   const priceDeltaRatio = signedRoe / lev;
   const target = side === 'buy'
@@ -81,18 +84,48 @@ export function computeScenarioTargetPrice(params: {
   return Math.max(entryPrice * 0.01, Number(target.toFixed(6)));
 }
 
+export function computeSignalSettlement(params: {
+  stakeUsd: number;
+  scenarioOutcome: 'profit' | 'loss';
+  scenarioPct: number;
+}): {
+  pnl: number;
+  profitDelta: number;
+  returnedToMain: number;
+  finalPayout: number;
+} {
+  const stake = Math.max(0, Number(params.stakeUsd || 0));
+  const rawPct = Math.max(0, Number(params.scenarioPct || 0));
+  if (params.scenarioOutcome === 'profit') {
+    const profit = Number(((stake * rawPct) / 100).toFixed(2));
+    return {
+      pnl: profit,
+      profitDelta: profit,
+      returnedToMain: Number(stake.toFixed(2)),
+      finalPayout: Number((stake + profit).toFixed(2)),
+    };
+  }
+  const lossPct = Math.min(100, rawPct);
+  const loss = Math.min(stake, Number(((stake * lossPct) / 100).toFixed(2)));
+  const returnedToMain = Math.max(0, Number((stake - loss).toFixed(2)));
+  return {
+    pnl: Number((-loss).toFixed(2)),
+    profitDelta: 0,
+    returnedToMain,
+    finalPayout: returnedToMain,
+  };
+}
+
 export function computeScenarioPnl(params: {
   marginUsed: number;
   scenarioOutcome: 'profit' | 'loss';
   scenarioPct: number;
 }): number {
-  const { marginUsed, scenarioOutcome, scenarioPct } = params;
-  if (scenarioOutcome === 'profit') {
-    const cappedPct = Math.min(1000, Math.max(0, scenarioPct));
-    return Number(((marginUsed * cappedPct) / 100).toFixed(2));
-  }
-  const lossPct = Math.min(100, Math.max(0, scenarioPct));
-  return Number((-(marginUsed * lossPct) / 100).toFixed(2));
+  return computeSignalSettlement({
+    stakeUsd: params.marginUsed,
+    scenarioOutcome: params.scenarioOutcome,
+    scenarioPct: params.scenarioPct,
+  }).pnl;
 }
 
 /**

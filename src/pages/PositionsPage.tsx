@@ -144,6 +144,11 @@ export const PositionsPage: React.FC = () => {
       });
       if (res.cancelled) {
         showToast('Pending limit order cancelled and margin returned.', 'info');
+      } else if (closingPos.isTrainingScenario && (res.pnl ?? 0) < 0) {
+        showToast(
+          `Signal settled (${formatSignedUsd(res.pnl ?? 0)} deducted from stake).`,
+          'info'
+        );
       } else {
         showToast(
           `Position closed (${formatSignedUsd(res.pnl ?? 0)} added to Trade Profit Balance).`,

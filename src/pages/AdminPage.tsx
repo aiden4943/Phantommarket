@@ -254,11 +254,6 @@ export const AdminPage: React.FC = () => {
         (e) => handleFirestoreError(e, OperationType.LIST, 'admin/admin_feed')
       ),
       onSnapshot(
-        query(collection(db, 'signals'), orderBy('createdAt', 'desc'), limit(60)),
-        (s) => setSignalsList(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SignalData, 'id'>) }))),
-        (e) => handleFirestoreError(e, OperationType.LIST, 'admin/signals')
-      ),
-      onSnapshot(
         query(collection(db, 'audit_log'), orderBy('createdAt', 'desc'), limit(60)),
         (s) => setAuditLogs(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLogItem, 'id'>) }))),
         (e) => handleFirestoreError(e, OperationType.LIST, 'admin/audit_log')
@@ -270,14 +265,25 @@ export const AdminPage: React.FC = () => {
     };
   }, [user, isSiteAdmin]);
 
+  // Signals list (site admins see all; community admins see signals for managed rooms)
   useEffect(() => {
-    if (!isSiteAdmin || tab !== 'signals') return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [isSiteAdmin, tab]);
+    if (!user || !isAnyAdmin) return;
+    const unsub = onSnapshot(
+      query(collection(db, 'signals'), orderBy('createdAt', 'desc'), limit(60)),
+      (s) => setSignalsList(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SignalData, 'id'>) }))),
+      (e) => handleFirestoreError(e, OperationType.LIST, 'admin/signals')
+    );
+    return unsub;
+  }, [user, isAnyAdmin]);
 
   useEffect(() => {
-    if (!isSiteAdmin || !selectedSignalId) {
+    if (!isAnyAdmin || tab !== 'signals') return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isAnyAdmin, tab]);
+
+  useEffect(() => {
+    if (!isAnyAdmin || !selectedSignalId) {
       setSignalParticipants([]);
       return;
     }
@@ -289,7 +295,7 @@ export const AdminPage: React.FC = () => {
       (err) => handleFirestoreError(err, OperationType.LIST, `signals/${selectedSignalId}/participants`)
     );
     return unsub;
-  }, [isSiteAdmin, selectedSignalId]);
+  }, [isAnyAdmin, selectedSignalId]);
 
   useEffect(() => {
     if (!isSiteAdmin || !selectedTicketId) {
@@ -332,7 +338,10 @@ export const AdminPage: React.FC = () => {
   const pendingDeposits = deposits.filter((d) => d.status === 'pending');
   const pendingWithdrawals = withdrawals.filter((w) => w.status === 'pending');
   const pendingKycs = kycs.filter((k) => k.status === 'pending');
-  const activeSignalsCount = signalsList.filter((s) => !isSignalExpired(s, nowMs)).length;
+  const visibleSignals = isSiteAdmin
+    ? signalsList
+    : signalsList.filter((s) => managedCommunityIds.includes(s.communityId));
+  const activeSignalsCount = visibleSignals.filter((s) => !isSignalExpired(s, nowMs)).length;
 
   const handleReviewDeposit = async (depositId: string, decision: 'approved' | 'rejected') => {
     setBusyId(depositId);
@@ -492,6 +501,37 @@ export const AdminPage: React.FC = () => {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    const minTrade = Number(settingsDraft.minTradeAmount);
+    const maxTrade = Number(settingsDraft.maxTradeAmount);
+    const minRes = Number(settingsDraft.minSignalResultPct);
+    const maxProf = Number(settingsDraft.maxSignalProfitPct);
+    const maxLoss = Number(settingsDraft.maxSignalLossPct);
+
+    if (!Number.isFinite(minTrade) || minTrade <= 0) {
+      showToast('Minimum trade amount must be greater than $0.', 'error');
+      return;
+    }
+    if (!Number.isFinite(maxTrade) || maxTrade < minTrade) {
+      showToast('Maximum trade amount must be at least Minimum trade amount.', 'error');
+      return;
+    }
+    if (!Number.isFinite(minRes) || minRes <= 0) {
+      showToast('Minimum result % must be greater than 0.', 'error');
+      return;
+    }
+    if (!Number.isFinite(maxProf) || maxProf < minRes) {
+      showToast('Maximum profit % per signal must be at least Minimum result %.', 'error');
+      return;
+    }
+    if (!Number.isFinite(maxLoss) || maxLoss < 1 || maxLoss > 100) {
+      showToast('Maximum loss % per signal must be between 1 and 100.', 'error');
+      return;
+    }
+    if (minRes > maxLoss) {
+      showToast('Minimum result % cannot exceed Maximum loss % per signal.', 'error');
+      return;
+    }
+
     setBusyId('settings');
     try {
       const parsedDurations = durationsInput
@@ -579,7 +619,10 @@ export const AdminPage: React.FC = () => {
           { id: 'settings', label: 'Settings & Broadcast', icon: Settings },
           { id: 'audit', label: 'Audit Log', icon: Database },
         ]
-      : [{ id: 'communities', label: 'Assigned Communities', icon: MessageSquare }];
+      : [
+          { id: 'communities', label: 'Assigned Communities', icon: MessageSquare },
+          { id: 'signals', label: 'Signals', icon: Radio, badge: activeSignalsCount },
+        ];
 
   const activityBars = [
     { label: 'Users', count: users.length, color: '#AB9FF2' },
@@ -1043,15 +1086,15 @@ export const AdminPage: React.FC = () => {
       )}
 
       {/* TAB: SIGNAL MANAGER */}
-      {isSiteAdmin && tab === 'signals' && (
+      {isAnyAdmin && tab === 'signals' && (
         <div className="space-y-4">
-          {signalsList.length === 0 ? (
+          {visibleSignals.length === 0 ? (
             <div className="rounded-3xl bg-[#14141B] border border-[#23232F] p-10 text-center text-sm text-zinc-400">
               No training signals dropped yet. Drop a timed signal from Communities.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {signalsList.map((sig) => {
+              {visibleSignals.map((sig) => {
                 const expMs = getSignalExpiresAtMs(sig);
                 const remMs = Math.max(0, expMs - nowMs);
                 const closed = isSignalExpired(sig, nowMs);
@@ -1141,7 +1184,7 @@ export const AdminPage: React.FC = () => {
                   <div>
                     <h3 className="text-base font-bold text-white">Signal Participants</h3>
                     <p className="text-xs text-zinc-400">
-                      {signalsList.find((s) => s.id === selectedSignalId)?.pair || selectedSignalId}
+                      {visibleSignals.find((s) => s.id === selectedSignalId)?.pair || selectedSignalId}
                     </p>
                   </div>
                   <button
@@ -1714,6 +1757,79 @@ export const AdminPage: React.FC = () => {
                   placeholder="5, 15, 30, 60"
                   className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
                 />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1 border-t border-[#23232F]">
+              <div>
+                <label className="text-xs text-zinc-400">Minimum trade amount ($)</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0.01}
+                  value={settingsDraft.minTradeAmount}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, minTradeAmount: Number(e.target.value) }))
+                  }
+                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-zinc-400">Maximum trade amount ($)</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0.01}
+                  value={settingsDraft.maxTradeAmount}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, maxTradeAmount: Number(e.target.value) }))
+                  }
+                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="text-xs text-zinc-400">Minimum result %</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0.01}
+                  value={settingsDraft.minSignalResultPct}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, minSignalResultPct: Number(e.target.value) }))
+                  }
+                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-zinc-400">Maximum profit % per signal</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0.01}
+                  value={settingsDraft.maxSignalProfitPct}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, maxSignalProfitPct: Number(e.target.value) }))
+                  }
+                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-zinc-400">Maximum loss % per signal</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={1}
+                  max={100}
+                  value={settingsDraft.maxSignalLossPct}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, maxSignalLossPct: Number(e.target.value) }))
+                  }
+                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
+                />
+                <span className="text-[10px] text-zinc-500 block mt-0.5">Allowed range: 1 to 100</span>
               </div>
             </div>
 

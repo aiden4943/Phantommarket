@@ -49,7 +49,9 @@ export const HowItWorksPage: React.FC = () => {
             </li>
             <li className="rounded-xl bg-[#1C1C26] p-3">
               <strong className="text-white block mb-0.5">Trade Profit Balance (Settled P&amp;L)</strong>
-              Receives profits and losses automatically whenever positions or timed signals settle.
+              Receives profits automatically when positions or timed signals settle. On training
+              scenario losses, the loss percentage is deducted from your stake and balances never go
+              below zero.
             </li>
           </ul>
         </section>
@@ -113,10 +115,9 @@ export const HowItWorksPage: React.FC = () => {
             <li className="rounded-xl bg-[#1C1C26] p-3 flex items-start gap-2">
               <Users className="w-4 h-4 text-[#AB9FF2] shrink-0 mt-0.5" />
               <div>
-                <strong className="text-white block mb-0.5">Simulated Room Members</strong>
-                Community member lists tag automated participants as{' '}
-                <span className="text-[#AB9FF2] font-semibold">Simulated</span> so you can
-                distinguish desk bots from verified real traders.
+                <strong className="text-white block mb-0.5">Practice Community Rooms</strong>
+                All wallet balances are virtual, community rooms include simulated members for
+                training activity, and room signal outcomes are timed training scenarios.
               </div>
             </li>
           </ul>
