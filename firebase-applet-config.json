@@ -1,12 +1,12 @@
 {
-  "projectId": "zippy-melody-b4cnq",
-  "appId": "1:816111246851:web:a19accb9b4a4b6c49c3836",
-  "apiKey": "AIzaSyCsFp3aMSwWfN-K_vve8MRm_Z-adTvcLF0",
-  "authDomain": "zippy-melody-b4cnq.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-phantommarket-92e60b8c-4688-492a-bf88-ae7da04b8474",
-  "storageBucket": "zippy-melody-b4cnq.firebasestorage.app",
-  "messagingSenderId": "816111246851",
+  "projectId": "phantomtradex",
+  "appId": "1:556940035295:web:d3b079cb2d7360fd34d56a",
+  "apiKey": "AIzaSyDYKIixVj3wFK5ndLK2Ta-Sp82gBt8HOOw",
+  "authDomain": "phantomtradex.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "phantomtradex.firebasestorage.app",
+  "messagingSenderId": "556940035295",
   "measurementId": "",
-  "oAuthClientId": "816111246851-2n20h07sa9te16ebu6vt56v2jjgeqk5k.apps.googleusercontent.com",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
