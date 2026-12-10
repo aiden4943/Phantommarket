@@ -2,8 +2,11 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const ROOT_DIR = import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url));
 
 function vercelApiDevPlugin(): Plugin {
   return {
@@ -16,7 +19,7 @@ function vercelApiDevPlugin(): Plugin {
           return next();
         }
         const routeName = urlPath.replace(/^\/api\//, '').replace(/[^a-zA-Z0-9_-]/g, '');
-        const handlerFile = path.resolve(__dirname, `api/${routeName}.ts`);
+        const handlerFile = path.resolve(ROOT_DIR, `api/${routeName}.ts`);
         if (!routeName || !fs.existsSync(handlerFile)) {
           res.statusCode = 404;
           res.setHeader('Content-Type', 'application/json');
@@ -136,8 +139,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(ROOT_DIR, 'dist');
+          const srcAssets = path.resolve(ROOT_DIR, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
@@ -160,7 +163,7 @@ export default defineConfig(() => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(ROOT_DIR, '.'),
       },
     },
     server: {

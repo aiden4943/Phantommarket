@@ -5,7 +5,8 @@
   "outputDirectory": "dist",
   "functions": {
     "api/**/*.ts": {
-      "maxDuration": 30
+      "maxDuration": 30,
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "rewrites": [
@@ -14,7 +15,7 @@
       "destination": "/api/$1"
     },
     {
-      "source": "/((?!api/|assets/|pwa-|apple-touch-icon|icon\\.svg|manifest\\.webmanifest|sw\\.js|workbox-).*)",
+      "source": "/((?!api/|assets/|pwa-|apple-touch-icon|icon\\.svg|manifest\\.webmanifest|registerSW\\.js|sw\\.js|workbox-|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],

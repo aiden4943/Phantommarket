@@ -19,6 +19,11 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   withdrawalFee: 2.5,
   gasFee: 1.5,
   swapFeePct: 5,
+  minTradeAmount: 1,
+  maxTradeAmount: 500000,
+  maxSignalProfitPct: 1000,
+  maxSignalLossPct: 100,
+  minSignalResultPct: 0.5,
   defaultSignalDurations: [5, 15, 30, 60],
   depositAddress: 'DESK-USD-LEDGER-01',
   depositNetwork: 'USD Desk Settlement',
@@ -41,22 +46,32 @@ export function normalizePlatformSettings(raw?: Record<string, unknown> | null):
       : rawNet;
   const rawSwapFee = Number(merged.swapFeePct);
   const swapFeePct = Number.isFinite(rawSwapFee) ? Math.min(50, Math.max(0, rawSwapFee)) : 5;
-  const rawMaxProfit = Number(merged.maxProfitPct);
+  const rawMaxProfit = Number(merged.maxSignalProfitPct ?? merged.maxProfitPct);
   const maxProfitPct =
     Number.isFinite(rawMaxProfit) && rawMaxProfit > 0
       ? rawMaxProfit
       : DEFAULT_PLATFORM_SETTINGS.maxProfitPct;
-  const rawMaxLoss = Number(merged.maxLossPct);
+  const rawMaxLoss = Number(merged.maxSignalLossPct ?? merged.maxLossPct);
   const maxLossPct =
     Number.isFinite(rawMaxLoss) && rawMaxLoss >= 1 && rawMaxLoss <= 100
       ? rawMaxLoss
       : DEFAULT_PLATFORM_SETTINGS.maxLossPct;
-  const rawMinResult = Number(merged.minResultPct);
+  const rawMinResult = Number(merged.minSignalResultPct ?? merged.minResultPct);
   const ceilingMin = Math.min(maxProfitPct, maxLossPct);
   const minResultPct =
     Number.isFinite(rawMinResult) && rawMinResult > 0 && rawMinResult <= ceilingMin
       ? rawMinResult
       : Math.min(DEFAULT_PLATFORM_SETTINGS.minResultPct, ceilingMin);
+  const rawMinTrade = Number(merged.minTradeAmount);
+  const minTradeAmount =
+    Number.isFinite(rawMinTrade) && rawMinTrade > 0
+      ? rawMinTrade
+      : DEFAULT_PLATFORM_SETTINGS.minTradeAmount;
+  const rawMaxTrade = Number(merged.maxTradeAmount);
+  const maxTradeAmount =
+    Number.isFinite(rawMaxTrade) && rawMaxTrade >= minTradeAmount
+      ? rawMaxTrade
+      : Math.max(minTradeAmount, DEFAULT_PLATFORM_SETTINGS.maxTradeAmount);
   const rawDurations = Array.isArray(merged.defaultSignalDurations)
     ? merged.defaultSignalDurations
         .map((d) => Math.round(Number(d)))
@@ -78,6 +93,11 @@ export function normalizePlatformSettings(raw?: Record<string, unknown> | null):
     withdrawalFee: Number(merged.withdrawalFee ?? DEFAULT_PLATFORM_SETTINGS.withdrawalFee),
     gasFee: Number(merged.gasFee ?? DEFAULT_PLATFORM_SETTINGS.gasFee),
     swapFeePct,
+    minTradeAmount,
+    maxTradeAmount,
+    maxSignalProfitPct: maxProfitPct,
+    maxSignalLossPct: maxLossPct,
+    minSignalResultPct: minResultPct,
     defaultSignalDurations,
     depositAddress,
     depositNetwork,

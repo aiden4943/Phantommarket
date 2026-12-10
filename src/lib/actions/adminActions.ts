@@ -684,9 +684,14 @@ export async function updatePlatformSettings(params: {
   maxDeposit: number;
   minWithdrawal: number;
   maxWithdrawal: number;
-  maxProfitPct: number;
-  maxLossPct: number;
-  minResultPct: number;
+  maxProfitPct?: number;
+  maxLossPct?: number;
+  minResultPct?: number;
+  minTradeAmount?: number;
+  maxTradeAmount?: number;
+  maxSignalProfitPct?: number;
+  maxSignalLossPct?: number;
+  minSignalResultPct?: number;
   withdrawalFee: number;
   gasFee: number;
   swapFeePct: number;
@@ -720,10 +725,37 @@ export async function updatePlatformSettings(params: {
         ).sort((a, b) => a - b)
       : [5, 15, 30, 60];
 
-    const maxProfitPct = safeNum(params.maxProfitPct, 0.01, 1000000, 'maximum profit % per signal');
-    const maxLossPct = safeNum(params.maxLossPct, 1, 100, 'maximum loss % per signal');
+    const maxProfitPct = safeNum(
+      params.maxSignalProfitPct ?? params.maxProfitPct ?? DEFAULT_PLATFORM_SETTINGS.maxProfitPct,
+      0.01,
+      1000000,
+      'maximum profit % per signal'
+    );
+    const maxLossPct = safeNum(
+      params.maxSignalLossPct ?? params.maxLossPct ?? DEFAULT_PLATFORM_SETTINGS.maxLossPct,
+      1,
+      100,
+      'maximum loss % per signal'
+    );
     const minResultCap = Math.min(maxProfitPct, maxLossPct);
-    const minResultPct = safeNum(params.minResultPct, 0.01, minResultCap, 'minimum result %');
+    const minResultPct = safeNum(
+      params.minSignalResultPct ?? params.minResultPct ?? DEFAULT_PLATFORM_SETTINGS.minResultPct,
+      0.01,
+      minResultCap,
+      'minimum result %'
+    );
+    const minTradeAmount = safeNum(
+      params.minTradeAmount ?? DEFAULT_PLATFORM_SETTINGS.minTradeAmount,
+      0.01,
+      10000000,
+      'minimum trade amount'
+    );
+    const maxTradeAmount = safeNum(
+      params.maxTradeAmount ?? DEFAULT_PLATFORM_SETTINGS.maxTradeAmount,
+      minTradeAmount,
+      100000000,
+      'maximum trade amount'
+    );
 
     const nextSettings = {
       minDeposit: safeNum(params.minDeposit, 1, 100000, 'min deposit'),
@@ -733,6 +765,11 @@ export async function updatePlatformSettings(params: {
       maxProfitPct,
       maxLossPct,
       minResultPct,
+      minTradeAmount,
+      maxTradeAmount,
+      maxSignalProfitPct: maxProfitPct,
+      maxSignalLossPct: maxLossPct,
+      minSignalResultPct: minResultPct,
       withdrawalFee: safeNum(params.withdrawalFee, 0, 5000, 'withdrawal fee'),
       gasFee: safeNum(params.gasFee, 0, 5000, 'gas fee'),
       swapFeePct: safeNum(params.swapFeePct, 0, 50, 'swap fee %'),
