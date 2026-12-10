@@ -286,7 +286,7 @@ export const CandlestickChart: React.FC<{
         <div className="flex items-center gap-1.5">
           {activeScenario && (
             <span className="px-2 py-0.5 rounded-lg bg-[#AB9FF2]/15 border border-[#AB9FF2]/30 text-[10px] font-semibold text-[#AB9FF2] whitespace-nowrap">
-              Training scenario
+              Live signal
             </span>
           )}
           <button

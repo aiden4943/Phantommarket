@@ -161,37 +161,25 @@ export async function bootstrapUser(
       }
 
       if (!walletSnap.exists()) {
-        // Fixed $100 one-time starting bonus enforced by firestore.rules
+        // New users start at $0 Main Balance enforced by firestore.rules
         tx.set(walletRef, {
           uid: firebaseUser.uid,
           email,
-          mainBalance: 100,
+          mainBalance: 0,
           tradeProfitBalance: 0,
-          bonusClaimed: true,
+          bonusClaimed: false,
           totalDeposited: 0,
           totalWithdrawn: 0,
           updatedAt: serverTimestamp(),
         });
 
-        tx.set(doc(collection(db, 'transactions')), {
-          uid: firebaseUser.uid,
-          username: uniqueUsername,
-          type: 'bonus',
-          amount: 100,
-          balanceType: 'main',
-          status: 'completed',
-          note: 'Welcome account starting credit',
-          counterpartyUsername: '',
-          createdAt: serverTimestamp(),
-        });
-
         tx.set(doc(collection(db, 'notifications')), {
           uid: firebaseUser.uid,
-          title: 'Welcome to TomXTrade',
-          message: 'Your account is live with $100.00 in your Main Balance.',
-          type: 'bonus',
+          title: 'Welcome to PhantomTradex',
+          message: 'Your account is live with $0.00 balance. Deposit funds to your Main Balance to start trading.',
+          type: 'system',
           read: false,
-          link: '/wallet',
+          link: '/wallet?tab=deposit',
           createdAt: serverTimestamp(),
         });
 

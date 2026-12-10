@@ -21,6 +21,7 @@ import {
   createNotification,
   DEFAULT_COINS,
   DEFAULT_PLATFORM_SETTINGS,
+  isOwnerEmail,
   pushAdminFeed,
   pushAuditLog,
   requireAuthUser,
@@ -430,9 +431,12 @@ export async function forceClosePosition(params: {
       const [uSnap, wSnap] = await Promise.all([tx.get(uRef), tx.get(wRef)]);
 
       if (wSnap.exists()) {
+        const payoutToProfit = Number(Math.max(0, margin + pnl).toFixed(2));
         tx.update(wRef, {
-          mainBalance: Number((Number(wSnap.data().mainBalance || 0) + margin).toFixed(2)),
-          tradeProfitBalance: Number((Number(wSnap.data().tradeProfitBalance || 0) + pnl).toFixed(2)),
+          mainBalance: Number(Math.max(0, Number(wSnap.data().mainBalance || 0)).toFixed(2)),
+          tradeProfitBalance: Number(
+            Math.max(0, Number(wSnap.data().tradeProfitBalance || 0) + payoutToProfit).toFixed(2)
+          ),
           updatedAt: serverTimestamp(),
         });
       }
@@ -680,14 +684,12 @@ export async function updatePlatformSettings(params: {
   maxDeposit: number;
   minWithdrawal: number;
   maxWithdrawal: number;
+  maxProfitPct: number;
+  maxLossPct: number;
+  minResultPct: number;
   withdrawalFee: number;
   gasFee: number;
   swapFeePct: number;
-  minTradeAmount: number;
-  maxTradeAmount: number;
-  maxSignalProfitPct: number;
-  maxSignalLossPct: number;
-  minSignalResultPct: number;
   defaultSignalDurations: number[];
   depositAddress: string;
   depositNetwork: string;
@@ -697,7 +699,17 @@ export async function updatePlatformSettings(params: {
 }): Promise<void> {
   try {
     const user = requireAuthUser();
-    const adminUsername = await getAdminUsername(user.uid);
+    const [adminDocSnap, userDocSnap] = await Promise.all([
+      getDoc(doc(db, 'admins', user.uid)),
+      getDoc(doc(db, 'users', user.uid)),
+    ]);
+    const role = String(userDocSnap.data()?.role || 'user');
+    const isSiteAdmin =
+      isOwnerEmail(user.email) || adminDocSnap.exists() || role === 'admin' || role === 'owner';
+    if (!isSiteAdmin) {
+      throw new Error('Only site administrators can edit platform settings.');
+    }
+    const adminUsername = String(userDocSnap.data()?.username || 'Admin');
     const cleanedDurations = Array.isArray(params.defaultSignalDurations)
       ? Array.from(
           new Set(
@@ -708,33 +720,22 @@ export async function updatePlatformSettings(params: {
         ).sort((a, b) => a - b)
       : [5, 15, 30, 60];
 
-    const minTradeAmount = safeNum(params.minTradeAmount, 0.01, 1000000, 'minimum trade amount');
-    const maxTradeAmount = safeNum(params.maxTradeAmount, minTradeAmount, 100000000, 'maximum trade amount');
-    const minSignalResultPct = safeNum(params.minSignalResultPct, 0.01, 100, 'minimum result %');
-    const maxSignalLossPct = safeNum(params.maxSignalLossPct, 1, 100, 'maximum loss % per signal');
-    const maxSignalProfitPct = safeNum(
-      params.maxSignalProfitPct,
-      minSignalResultPct,
-      100000000,
-      'maximum profit % per signal'
-    );
-    if (minSignalResultPct > maxSignalLossPct) {
-      throw new Error('Minimum result % cannot exceed maximum loss % per signal.');
-    }
+    const maxProfitPct = safeNum(params.maxProfitPct, 0.01, 1000000, 'maximum profit % per signal');
+    const maxLossPct = safeNum(params.maxLossPct, 1, 100, 'maximum loss % per signal');
+    const minResultCap = Math.min(maxProfitPct, maxLossPct);
+    const minResultPct = safeNum(params.minResultPct, 0.01, minResultCap, 'minimum result %');
 
     const nextSettings = {
       minDeposit: safeNum(params.minDeposit, 1, 100000, 'min deposit'),
       maxDeposit: safeNum(params.maxDeposit, 10, 10000000, 'max deposit'),
       minWithdrawal: safeNum(params.minWithdrawal, 1, 100000, 'min withdrawal'),
       maxWithdrawal: safeNum(params.maxWithdrawal, 10, 10000000, 'max withdrawal'),
+      maxProfitPct,
+      maxLossPct,
+      minResultPct,
       withdrawalFee: safeNum(params.withdrawalFee, 0, 5000, 'withdrawal fee'),
       gasFee: safeNum(params.gasFee, 0, 5000, 'gas fee'),
       swapFeePct: safeNum(params.swapFeePct, 0, 50, 'swap fee %'),
-      minTradeAmount,
-      maxTradeAmount,
-      maxSignalProfitPct,
-      maxSignalLossPct,
-      minSignalResultPct,
       defaultSignalDurations: cleanedDurations.length > 0 ? cleanedDurations : [5, 15, 30, 60],
       depositAddress: sanitizeText(params.depositAddress, 256, DEFAULT_PLATFORM_SETTINGS.depositAddress),
       depositNetwork: sanitizeText(params.depositNetwork, 64, DEFAULT_PLATFORM_SETTINGS.depositNetwork),
@@ -749,7 +750,7 @@ export async function updatePlatformSettings(params: {
       adminUsername,
       action: 'update_settings',
       targetId: 'platform',
-      details: `Updated platform settings (trade $${minTradeAmount}-$${maxTradeAmount}, signal ${minSignalResultPct}% / +${maxSignalProfitPct}% / -${maxSignalLossPct}%)`,
+      details: `Updated platform settings (result ${minResultPct}%..+${maxProfitPct}%/-${maxLossPct}%)`,
     });
   } catch (err) {
     throw asActionError(err);
@@ -776,7 +777,7 @@ export async function adminCloseSignal(signalIdRaw: string): Promise<void> {
         adminUsername,
         action: 'close_signal',
         targetId: signalId,
-        details: `Closed ${String(sig.pair || signalId)} training signal`,
+        details: `Closed ${String(sig.pair || signalId)} signal`,
       }),
       pushAdminFeed({
         category: 'signal',

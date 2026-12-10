@@ -607,8 +607,8 @@ export const AdminPage: React.FC = () => {
       ? [
           { id: 'overview', label: 'Overview', icon: LayoutDashboard },
           { id: 'users', label: 'Users', icon: Users, badge: users.length },
-          { id: 'deposits', label: 'Virtual Top-Ups', icon: Wallet, badge: pendingDeposits.length },
-          { id: 'withdrawals', label: 'Virtual Payouts', icon: Wallet, badge: pendingWithdrawals.length },
+          { id: 'deposits', label: 'Deposits', icon: Wallet, badge: pendingDeposits.length },
+          { id: 'withdrawals', label: 'Withdrawals', icon: Wallet, badge: pendingWithdrawals.length },
           { id: 'kyc', label: 'KYC', icon: FileCheck2, badge: pendingKycs.length },
           { id: 'communities', label: 'Communities', icon: MessageSquare },
           { id: 'signals', label: 'Signals', icon: Radio, badge: activeSignalsCount },
@@ -1090,7 +1090,7 @@ export const AdminPage: React.FC = () => {
         <div className="space-y-4">
           {visibleSignals.length === 0 ? (
             <div className="rounded-3xl bg-[#14141B] border border-[#23232F] p-10 text-center text-sm text-zinc-400">
-              No training signals dropped yet. Drop a timed signal from Communities.
+              No signals dropped yet. Drop a timed signal from Communities.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1140,7 +1140,7 @@ export const AdminPage: React.FC = () => {
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-zinc-500 block">Scenario</span>
+                        <span className="text-[10px] text-zinc-500 block">Target</span>
                         <span className={`font-bold ${outcomeProfit ? 'text-[#22C55E]' : 'text-[#EF4444]'}`}>
                           {outcomeProfit ? '+' : '-'}
                           {sig.scenarioPct ?? 20}%
@@ -1707,19 +1707,7 @@ export const AdminPage: React.FC = () => {
                   className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
                 />
               </div>
-              <div>
-                <label className="text-xs text-zinc-400">Starting Bonus ($)</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={settingsDraft.startingBonus}
-                  onChange={(e) =>
-                    setSettingsDraft((p) => ({ ...p, startingBonus: Number(e.target.value) }))
-                  }
-                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
-                />
-              </div>
-              <div>
+              <div className="col-span-2">
                 <label className="text-xs text-zinc-400">Referral Bonus ($)</label>
                 <input
                   type="number"
@@ -1735,6 +1723,46 @@ export const AdminPage: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
+                <label className="text-xs text-zinc-400">Minimum result %</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0.01}
+                  value={settingsDraft.minResultPct}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, minResultPct: Number(e.target.value) }))
+                  }
+                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-zinc-400">Maximum profit % per signal</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0.01}
+                  value={settingsDraft.maxProfitPct}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, maxProfitPct: Number(e.target.value) }))
+                  }
+                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-zinc-400">Maximum loss % per signal (1–100)</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={1}
+                  max={100}
+                  value={settingsDraft.maxLossPct}
+                  onChange={(e) =>
+                    setSettingsDraft((p) => ({ ...p, maxLossPct: Number(e.target.value) }))
+                  }
+                  className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
+                />
+              </div>
+              <div>
                 <label className="text-xs text-zinc-400">Profit Swap Fee (%)</label>
                 <input
                   type="number"
@@ -1748,7 +1776,7 @@ export const AdminPage: React.FC = () => {
                   className="w-full min-h-[40px] mt-1 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm font-mono-tabular text-white"
                 />
               </div>
-              <div>
+              <div className="col-span-2">
                 <label className="text-xs text-zinc-400">Signal Durations (mins)</label>
                 <input
                   type="text"
@@ -1834,7 +1862,7 @@ export const AdminPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs text-zinc-400">Virtual Funding Reference</label>
+              <label className="text-xs text-zinc-400">Deposit Reference</label>
               <input
                 type="text"
                 value={settingsDraft.depositAddress}
@@ -1846,7 +1874,7 @@ export const AdminPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs text-zinc-400">Practice Channel Label</label>
+              <label className="text-xs text-zinc-400">Deposit Channel Label</label>
               <input
                 type="text"
                 value={settingsDraft.depositNetwork}

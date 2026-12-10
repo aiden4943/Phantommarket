@@ -46,7 +46,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             className="w-full min-h-[44px] rounded-xl bg-[#AB9FF2] text-[#0B0B0F] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#9687EB] transition-colors"
           >
             <RefreshCw className="w-4 h-4" />
-            Reload TomXTrade
+            Reload PhantomTradex
           </button>
         </div>
       </div>

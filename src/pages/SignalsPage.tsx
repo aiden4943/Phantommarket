@@ -78,14 +78,14 @@ export const SignalsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Trading Signals</h1>
           <p className="text-sm text-zinc-400">
-            Timed training scenarios from community desks · Main Balance required to enter
+            Timed trading signals from community desks · Main Balance required to enter
           </p>
         </div>
         <Link
           to="/how-it-works"
           className="text-xs font-semibold text-[#AB9FF2] hover:underline self-start sm:self-auto"
         >
-          How training signals work &rarr;
+          How signals work &rarr;
         </Link>
       </div>
 

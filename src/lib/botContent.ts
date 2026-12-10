@@ -233,7 +233,7 @@ export function makeDefaultScreenshotDataUrl(
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
   <rect width="640" height="360" rx="20" fill="#0B0B0F"/>
   <rect x="18" y="18" width="604" height="324" rx="18" fill="#14141B" stroke="#262638" stroke-width="2"/>
-  <text x="44" y="64" fill="#AB9FF2" font-family="sans-serif" font-size="18" font-weight="700">TomXTrade Verified PnL</text>
+  <text x="44" y="64" fill="#AB9FF2" font-family="sans-serif" font-size="18" font-weight="700">PhantomTradex Verified PnL</text>
   <rect x="476" y="42" width="116" height="30" rx="8" fill="${badgeColor}" fill-opacity="0.16"/>
   <text x="534" y="62" text-anchor="middle" fill="${badgeColor}" font-family="monospace" font-size="14" font-weight="700">${side} ${leverage}x</text>
   <text x="44" y="108" fill="#FFFFFF" font-family="sans-serif" font-size="28" font-weight="800">${safeCoin}/USDT Perpetual</text>

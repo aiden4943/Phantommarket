@@ -668,22 +668,14 @@ export async function adminDropSignal(params: {
     const pair = sanitizeText(params.pair, 24, 'BTC/USDT').toUpperCase();
     const coinId = sanitizeId(params.coinId || pair.replace('/', ''), 'coinId');
     const direction = params.direction === 'sell' ? 'sell' : 'buy';
-    const settingsSnap = await getDoc(doc(db, 'settings', 'platform'));
-    const platformSettings = normalizePlatformSettings(
-      settingsSnap.exists() ? (settingsSnap.data() as Record<string, unknown>) : null
-    );
-
     const entry = safeNum(params.entry, 0.000001, 10000000, 'entry price');
     const takeProfit = safeNum(params.takeProfit, 0.000001, 10000000, 'take profit');
     const stopLoss = safeNum(params.stopLoss, 0.000001, 10000000, 'stop loss');
-    if (direction === 'buy') {
-      if (stopLoss >= entry || takeProfit <= entry) {
-        throw new Error('For Buy / Long, Stop must be below Entry and Target must be above Entry.');
-      }
-    } else {
-      if (takeProfit >= entry || stopLoss <= entry) {
-        throw new Error('For Sell / Short, Target must be below Entry and Stop must be above Entry.');
-      }
+    if (direction === 'buy' && (stopLoss >= entry || takeProfit <= entry)) {
+      throw new Error('For Buy / Long, Stop must be below Entry and Target must be above Entry.');
+    }
+    if (direction === 'sell' && (stopLoss <= entry || takeProfit >= entry)) {
+      throw new Error('For Sell / Short, Stop must be above Entry and Target must be below Entry.');
     }
 
     const leverage = safeNum(params.leverage || 10, 1, 200, 'leverage');
@@ -692,28 +684,19 @@ export async function adminDropSignal(params: {
     if (!Number.isFinite(rawUnits) || rawUnits <= 0) {
       throw new Error('Enter required units');
     }
-    const requiredUnits = safeNum(rawUnits, 0.000001, 1000000, 'required units');
+    const requiredUnits = safeNum(rawUnits, 0.0001, 1000000, 'required units');
+
+    const settingsSnap = await getDoc(doc(db, 'settings', 'platform'));
+    const settings = normalizePlatformSettings(
+      settingsSnap.exists() ? (settingsSnap.data() as Record<string, unknown>) : null
+    );
     const scenarioOutcome = params.scenarioOutcome === 'loss' ? 'loss' : 'profit';
-    const minPct = platformSettings.minSignalResultPct;
-    const maxPct =
-      scenarioOutcome === 'loss'
-        ? platformSettings.maxSignalLossPct
-        : platformSettings.maxSignalProfitPct;
-    const rawPct = Number(params.scenarioPct);
-    if (!Number.isFinite(rawPct) || rawPct < minPct || rawPct > maxPct) {
-      throw new Error(
-        `Result % must be between ${minPct}% and ${maxPct}% for ${scenarioOutcome === 'loss' ? 'Loss' : 'Profit'}.`
-      );
-    }
-    const scenarioPct = rawPct;
+    const minPct = settings.minResultPct;
+    const maxPct = scenarioOutcome === 'loss' ? settings.maxLossPct : settings.maxProfitPct;
+    const scenarioPct = safeNum(params.scenarioPct, minPct, maxPct, 'result %');
     const requiredBalanceUsd = computeRequiredBalanceUsd(requiredUnits, entry);
-    if (
-      requiredBalanceUsd < platformSettings.minTradeAmount ||
-      requiredBalanceUsd > platformSettings.maxTradeAmount
-    ) {
-      throw new Error(
-        `Required Main Balance ($${requiredBalanceUsd.toFixed(2)}) must be between $${platformSettings.minTradeAmount} and $${platformSettings.maxTradeAmount}.`
-      );
+    if (requiredBalanceUsd < 0.5) {
+      throw new Error('Required stake (units × entry price) must be at least $0.50.');
     }
 
     const note = sanitizeText(params.note, 280, '');
@@ -766,7 +749,7 @@ export async function adminDropSignal(params: {
       authorAvatar: userSnap.data()?.avatar || '',
       isAdmin: true,
       isBot: false,
-      text: `${direction.toUpperCase()} ${pair} Training Scenario · ${durationMinutes}m · Min Stake $${requiredBalanceUsd.toFixed(2)}`,
+      text: `${direction.toUpperCase()} ${pair} Timed Signal · ${durationMinutes}m · Min Stake $${requiredBalanceUsd.toFixed(2)}`,
       signalData: signalPayload,
       visibleAt: Date.now(),
       cancelled: false,

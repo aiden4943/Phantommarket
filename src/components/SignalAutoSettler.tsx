@@ -35,7 +35,7 @@ export const SignalAutoSettler: React.FC = () => {
         const res = await syncPositions(pricesMap);
         if (res.settledIds.length > 0) {
           showToast(
-            `${res.settledIds.length} training signal position${
+            `${res.settledIds.length} timed signal position${
               res.settledIds.length > 1 ? 's' : ''
             } settled automatically.`,
             'info'

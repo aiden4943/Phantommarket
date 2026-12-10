@@ -52,17 +52,13 @@ import {
   logCommunityAdminMessage,
   triggerAiBotReply,
 } from '../lib/actions/communityActions';
-import { BOT_PERSONAS } from '../lib/botContent';
 import { findCatalogCommunity } from '../lib/communityCatalog';
 import { getCommunityCounts } from '../lib/communityCounts';
 import { db } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreErrors';
 import { formatClockTime, formatPrice, formatUsd, toMillis } from '../lib/format';
 import { compressImageFile } from '../lib/imageCompress';
-import {
-  computeRequiredBalanceUsd,
-  computeSignalSettlement,
-} from '../lib/signalScenario';
+import { computeRequiredBalanceUsd } from '../lib/signalScenario';
 import type {
   CommunityMember,
   CommunityMessage,
@@ -149,17 +145,9 @@ export const CommunityRoomPage: React.FC = () => {
   const [sigOutcome, setSigOutcome] = useState<'profit' | 'loss'>('profit');
   const [sigScenarioPct, setSigScenarioPct] = useState('25');
   const [sigNote, setSigNote] = useState('');
-  const [sigError, setSigError] = useState('');
-  const [targetProfitUsd, setTargetProfitUsd] = useState('250');
-  const [targetStakeUsd, setTargetStakeUsd] = useState('1000');
-
-  const [showPracticeNotice, setShowPracticeNotice] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('tomx_community_notice_dismissed') !== '1';
-    } catch {
-      return true;
-    }
-  });
+  const [targetProfitUsd, setTargetProfitUsd] = useState('');
+  const [targetStakeUsd, setTargetStakeUsd] = useState('100');
+  const [sigFormError, setSigFormError] = useState('');
 
   const [adminBusy, setAdminBusy] = useState(false);
   const [isAtBottom, setIsAtBottom] = useState(true);
@@ -259,7 +247,7 @@ export const CommunityRoomPage: React.FC = () => {
     };
   }, [user, communityId]);
 
-  // Subscribe to approved members roster ONLY for site/room admins (privacy for regular users)
+  // Subscribe to approved members roster ONLY for admins (never leaks member list to regular users)
   useEffect(() => {
     if (!user || !isApproved || isKicked || !isRoomAdmin) {
       setMembersList([]);
@@ -593,7 +581,7 @@ export const CommunityRoomPage: React.FC = () => {
     }
   };
 
-  const runAdminAction = async (fn: () => Promise<unknown>, successMsg: string): Promise<boolean> => {
+  const runAdminAction = async (fn: () => Promise<unknown>, successMsg: string) => {
     setAdminBusy(true);
     try {
       await ensureRoom({
@@ -606,105 +594,53 @@ export const CommunityRoomPage: React.FC = () => {
       });
       await fn();
       showToast(successMsg, 'success');
-      return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Action failed.';
-      showToast(msg, 'error');
-      return false;
+      showToast(err instanceof Error ? err.message : 'Action failed.', 'error');
     } finally {
       setAdminBusy(false);
     }
   };
 
-  const minResultPct = Number(settings.minSignalResultPct);
-  const maxResultPct =
-    sigOutcome === 'loss'
-      ? Number(settings.maxSignalLossPct)
-      : Number(settings.maxSignalProfitPct);
-  const minTradeAmount = Number(settings.minTradeAmount);
-  const maxTradeAmount = Number(settings.maxTradeAmount);
-
-  const previewStakeUsd = computeRequiredBalanceUsd(
-    Number(sigUnits || 0),
-    Number(sigEntry || 0)
-  );
-  const previewResultPct = Number(sigScenarioPct || 0);
-  const previewSettlement = useMemo(
-    () =>
-      computeSignalSettlement({
-        stakeUsd: previewStakeUsd,
-        scenarioOutcome: sigOutcome,
-        scenarioPct: previewResultPct,
-      }),
-    [previewStakeUsd, sigOutcome, previewResultPct]
-  );
-
-  const targetProfitNum = Number(targetProfitUsd);
-  const targetStakeNum = Number(targetStakeUsd);
-  const targetNeededPct =
-    Number.isFinite(targetProfitNum) &&
-    targetProfitNum > 0 &&
-    Number.isFinite(targetStakeNum) &&
-    targetStakeNum > 0
-      ? Number(((targetProfitNum / targetStakeNum) * 100).toFixed(2))
-      : null;
-
   const handleDropSignal = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSigError('');
-
-    const unitsRaw = sigUnits.trim();
-    const unitsNum = Number(unitsRaw);
-    if (!unitsRaw || !Number.isFinite(unitsNum) || unitsNum <= 0) {
-      const msg = 'Enter required units';
-      setSigError(msg);
-      showToast(msg, 'error');
-      return;
-    }
+    setSigFormError('');
 
     const entry = Number(sigEntry);
     const tp = Number(sigTp);
     const sl = Number(sigSl);
     if (!Number.isFinite(entry) || entry <= 0 || !Number.isFinite(tp) || tp <= 0 || !Number.isFinite(sl) || sl <= 0) {
       const msg = 'Enter valid positive Entry, Target, and Stop prices.';
-      setSigError(msg);
+      setSigFormError(msg);
       showToast(msg, 'error');
       return;
     }
-
     if (sigDir === 'buy' && (sl >= entry || tp <= entry)) {
-      const msg = 'For Buy / Long, Stop Loss must be below Entry and Target must be above Entry.';
-      setSigError(msg);
+      const msg = 'For Buy / Long, Stop must be below Entry and Target must be above Entry.';
+      setSigFormError(msg);
       showToast(msg, 'error');
       return;
     }
-    if (sigDir === 'sell' && (tp >= entry || sl <= entry)) {
-      const msg = 'For Sell / Short, Target must be below Entry and Stop Loss must be above Entry.';
-      setSigError(msg);
-      showToast(msg, 'error');
-      return;
-    }
-
-    const dur = Math.round(Number(sigDuration));
-    if (!Number.isFinite(dur) || dur < 1 || dur > 1440) {
-      const msg = 'Countdown duration must be between 1 and 1440 minutes.';
-      setSigError(msg);
+    if (sigDir === 'sell' && (sl <= entry || tp >= entry)) {
+      const msg = 'For Sell / Short, Stop must be above Entry and Target must be below Entry.';
+      setSigFormError(msg);
       showToast(msg, 'error');
       return;
     }
 
-    const pct = Number(sigScenarioPct);
-    if (!Number.isFinite(pct) || pct < minResultPct || pct > maxResultPct) {
-      const msg = `Result % must be between ${minResultPct}% and ${maxResultPct}% for ${sigOutcome === 'loss' ? 'Loss' : 'Profit'}.`;
-      setSigError(msg);
+    const unitsNum = Number(sigUnits);
+    if (sigUnits.trim() === '' || !Number.isFinite(unitsNum) || unitsNum <= 0) {
+      const msg = 'Enter required units';
+      setSigFormError(msg);
       showToast(msg, 'error');
       return;
     }
 
-    const stake = computeRequiredBalanceUsd(unitsNum, entry);
-    if (stake < minTradeAmount || stake > maxTradeAmount) {
-      const msg = `Required Main Balance (${formatUsd(stake)}) must be between ${formatUsd(minTradeAmount)} and ${formatUsd(maxTradeAmount)}.`;
-      setSigError(msg);
+    const minPct = settings.minResultPct;
+    const maxPct = sigOutcome === 'loss' ? settings.maxLossPct : settings.maxProfitPct;
+    const pctNum = Number(sigScenarioPct);
+    if (sigScenarioPct.trim() === '' || !Number.isFinite(pctNum) || pctNum < minPct || pctNum > maxPct) {
+      const msg = `Result % must be between ${minPct}% and ${maxPct}%.`;
+      setSigFormError(msg);
       showToast(msg, 'error');
       return;
     }
@@ -730,19 +666,19 @@ export const CommunityRoomPage: React.FC = () => {
         takeProfit: tp,
         stopLoss: sl,
         leverage: Number(sigLev || 10),
-        durationMinutes: dur,
+        durationMinutes: Number(sigDuration || 15),
         requiredUnits: unitsNum,
         scenarioOutcome: sigOutcome,
-        scenarioPct: pct,
+        scenarioPct: pctNum,
         note: sigNote,
       });
-      showToast(`Dropped ${sigDir.toUpperCase()} ${coinObj.symbol} training signal`, 'success');
+      showToast(`Dropped ${sigDir.toUpperCase()} ${coinObj.symbol} signal`, 'success');
       setShowSignalModal(false);
       setSigNote('');
-      setSigError('');
+      setSigFormError('');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to publish training signal.';
-      setSigError(msg);
+      const msg = err instanceof Error ? err.message : 'Unable to drop signal.';
+      setSigFormError(msg);
       showToast(msg, 'error');
     } finally {
       setAdminBusy(false);
@@ -752,28 +688,13 @@ export const CommunityRoomPage: React.FC = () => {
   const counts = getCommunityCounts(communityId, roomState);
 
   const allRoomMembers = useMemo(() => {
-    const realEntries = membersList.map((m) => ({
-      ...m,
-      isSyntheticBot: false as const,
-    }));
-    const existingNames = new Set(realEntries.map((m) => m.username.toLowerCase()));
-    const botEntries = BOT_PERSONAS.filter((b) => !existingNames.has(b.username.toLowerCase())).map((b) => ({
-      uid: b.id,
-      username: b.username,
-      avatar: '',
-      status: 'approved' as const,
-      role: 'member' as const,
-      isSyntheticBot: true as const,
-    }));
-    const merged = [...realEntries, ...botEntries];
-    merged.sort((a, b) => {
+    const entries = [...membersList];
+    entries.sort((a, b) => {
       if (a.role === 'admin' && b.role !== 'admin') return -1;
       if (a.role !== 'admin' && b.role === 'admin') return 1;
-      if (!a.isSyntheticBot && b.isSyntheticBot) return -1;
-      if (a.isSyntheticBot && !b.isSyntheticBot) return 1;
       return a.username.localeCompare(b.username);
     });
-    return merged;
+    return entries;
   }, [membersList]);
 
   const filteredRoomMembers = useMemo(() => {
@@ -785,13 +706,21 @@ export const CommunityRoomPage: React.FC = () => {
   const mentionCandidates = useMemo(() => {
     const match = draft.match(/(?:^|\s)@(\w*)$/);
     const q = (match?.[1] || '').toLowerCase();
-    const sourceNames = isRoomAdmin
-      ? allRoomMembers.map((m) => m.username)
-      : Array.from(new Set(visibleMessages.map((m) => m.authorUsername).filter(Boolean)));
-    return sourceNames
+    const names = new Set<string>();
+    for (const m of visibleMessages) {
+      if (m.authorUsername) names.add(m.authorUsername);
+      const tagged = m.text.match(/@([a-zA-Z0-9_]+)/g);
+      if (tagged) {
+        for (const t of tagged) {
+          const clean = t.slice(1);
+          if (clean) names.add(clean);
+        }
+      }
+    }
+    return Array.from(names)
       .filter((uname) => !q || uname.toLowerCase().includes(q))
       .slice(0, 16);
-  }, [isRoomAdmin, allRoomMembers, visibleMessages, draft]);
+  }, [visibleMessages, draft]);
 
   const welcomeSuggestions = useMemo(() => {
     const q = welcomeSearch.trim().toLowerCase().replace(/^@/, '');
@@ -992,8 +921,10 @@ export const CommunityRoomPage: React.FC = () => {
               setSigDuration(String(settings.defaultSignalDurations?.[1] || 15));
               setSigUnits('1');
               setSigOutcome('profit');
-              setSigScenarioPct(String(Math.min(settings.maxSignalProfitPct, Math.max(settings.minSignalResultPct, 25))));
-              setSigError('');
+              setSigScenarioPct(
+                String(Math.min(settings.maxProfitPct, Math.max(settings.minResultPct, 25)))
+              );
+              setSigFormError('');
               setShowSignalModal(true);
             }}
             className="min-h-[34px] px-3 rounded-xl bg-[#AB9FF2]/15 border border-[#AB9FF2]/40 text-xs font-semibold text-[#AB9FF2] whitespace-nowrap shrink-0 flex items-center gap-1"
@@ -1121,30 +1052,6 @@ export const CommunityRoomPage: React.FC = () => {
           <span>Trade {matchedCoin.symbol.split('/')[0]}</span>
         </Link>
       </div>
-
-      {/* First-entry dismissible practice notice */}
-      {showPracticeNotice && (
-        <div className="shrink-0 bg-[#14141B] border-b border-[#23232F] px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2 text-[11px] text-zinc-300">
-          <span>
-            Practice platform: some members are simulated and signal results are training scenarios.
-          </span>
-          <button
-            type="button"
-            aria-label="Dismiss notice"
-            onClick={() => {
-              setShowPracticeNotice(false);
-              try {
-                window.localStorage.setItem('tomx_community_notice_dismissed', '1');
-              } catch {
-                // Ignore storage errors
-              }
-            }}
-            className="p-1 text-zinc-400 hover:text-white shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Pinned Message Banner */}
       {roomState?.pinnedMessage && (
@@ -1282,7 +1189,6 @@ export const CommunityRoomPage: React.FC = () => {
                       signal={liveSignalsMap[msg.signalData.id] || msg.signalData}
                       participant={participantBySignal[msg.signalData.id] || null}
                       compact
-                      isAdminView={isRoomAdmin}
                     />
                   </div>
                 )}
@@ -1480,7 +1386,7 @@ export const CommunityRoomPage: React.FC = () => {
         </div>
       )}
 
-      {/* Members Modal (Admins and Community Admins only) */}
+      {/* Members Modal (Admin only; kicked users excluded) */}
       {isRoomAdmin && showMembersModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl bg-[#14141B] border border-[#23232F] p-6 space-y-4 max-h-[82dvh] flex flex-col">
@@ -1517,17 +1423,15 @@ export const CommunityRoomPage: React.FC = () => {
                         <span className="text-sm font-semibold text-white truncate">@{m.username}</span>
                       </div>
                       <div className="text-[11px] text-zinc-400 capitalize">
-                        {m.isSyntheticBot
-                          ? 'Member'
-                          : m.role === 'admin'
-                            ? 'Community Admin'
-                            : m.status === 'muted'
-                              ? 'Muted'
-                              : 'Member'}
+                        {m.role === 'admin'
+                          ? 'Community Admin'
+                          : m.status === 'muted'
+                            ? 'Muted'
+                            : 'Member'}
                       </div>
                     </div>
                   </div>
-                  {isRoomAdmin && !m.isSyntheticBot && m.uid !== user?.uid && (
+                  {m.uid !== user?.uid && (
                     <button
                       type="button"
                       onClick={() =>
@@ -1639,12 +1543,12 @@ export const CommunityRoomPage: React.FC = () => {
           <form
             noValidate
             onSubmit={handleDropSignal}
-            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#14141B] border border-[#23232F] p-5 space-y-3.5 max-h-[90dvh] overflow-y-auto"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#14141B] border border-[#23232F] p-5 space-y-3.5 max-h-[90dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#AB9FF2]">
-                  Timed Training Scenario
+                  Timed Signal
                 </span>
                 <h3 className="text-lg font-bold">Drop Trading Signal</h3>
               </div>
@@ -1652,12 +1556,6 @@ export const CommunityRoomPage: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            {!isSiteAdmin && (
-              <div className="rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 py-2 text-[11px] text-zinc-400">
-                Active limits (read-only): Trade {formatUsd(minTradeAmount)} – {formatUsd(maxTradeAmount)} · Profit {settings.minSignalResultPct}%–{settings.maxSignalProfitPct}% · Loss {settings.minSignalResultPct}%–{settings.maxSignalLossPct}%
-              </div>
-            )}
 
             <div className="grid grid-cols-2 gap-3">
               <select
@@ -1698,6 +1596,7 @@ export const CommunityRoomPage: React.FC = () => {
                   value={sigEntry}
                   onChange={(e) => setSigEntry(e.target.value)}
                   className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white font-mono-tabular"
+                  required
                 />
               </div>
               <div>
@@ -1709,6 +1608,7 @@ export const CommunityRoomPage: React.FC = () => {
                   value={sigTp}
                   onChange={(e) => setSigTp(e.target.value)}
                   className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white font-mono-tabular"
+                  required
                 />
               </div>
               <div>
@@ -1720,6 +1620,7 @@ export const CommunityRoomPage: React.FC = () => {
                   value={sigSl}
                   onChange={(e) => setSigSl(e.target.value)}
                   className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white font-mono-tabular"
+                  required
                 />
               </div>
             </div>
@@ -1732,7 +1633,7 @@ export const CommunityRoomPage: React.FC = () => {
                   {Number(sigDuration || 0)}m
                 </span>
               </div>
-              <div className="flex flex-wrap items-end gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {(settings.defaultSignalDurations || [5, 15, 30, 60]).map((mins) => (
                   <button
                     key={mins}
@@ -1747,8 +1648,8 @@ export const CommunityRoomPage: React.FC = () => {
                     {mins}m
                   </button>
                 ))}
-                <div className="flex flex-col">
-                  <label htmlFor="room-custom-duration" className="text-[10px] text-zinc-400 mb-0.5">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="room-custom-duration" className="text-[11px] text-zinc-400 whitespace-nowrap">
                     Custom (min)
                   </label>
                   <input
@@ -1758,8 +1659,8 @@ export const CommunityRoomPage: React.FC = () => {
                     max={1440}
                     value={sigDuration}
                     onChange={(e) => setSigDuration(e.target.value)}
-                    placeholder="Custom"
-                    className="w-24 min-h-[34px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-2.5 text-xs text-white font-mono-tabular"
+                    className="w-20 min-h-[34px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-2.5 text-xs text-white font-mono-tabular"
+                    required
                   />
                 </div>
               </div>
@@ -1774,6 +1675,7 @@ export const CommunityRoomPage: React.FC = () => {
                   step="any"
                   value={sigUnits}
                   onChange={(e) => setSigUnits(e.target.value)}
+                  placeholder="Enter units"
                   className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white font-mono-tabular"
                 />
               </div>
@@ -1786,162 +1688,207 @@ export const CommunityRoomPage: React.FC = () => {
                   value={sigLev}
                   onChange={(e) => setSigLev(e.target.value)}
                   className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white font-mono-tabular"
+                  required
                 />
               </div>
             </div>
 
-            {/* Scenario Result */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[10px] text-zinc-400 block mb-1">Scenario Result</label>
-                <select
-                  value={sigOutcome}
-                  onChange={(e) => setSigOutcome(e.target.value === 'loss' ? 'loss' : 'profit')}
-                  className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white"
-                >
-                  <option value="profit">Profit (+)</option>
-                  <option value="loss">Loss (-)</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-[10px] text-zinc-400 block mb-1">
-                  Result % ({minResultPct}% to {maxResultPct}%)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  value={sigScenarioPct}
-                  onChange={(e) => setSigScenarioPct(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white font-mono-tabular"
-                />
-              </div>
-            </div>
+            {(() => {
+              const minPct = settings.minResultPct;
+              const maxPct = sigOutcome === 'loss' ? settings.maxLossPct : settings.maxProfitPct;
+              const unitsNum = Number(sigUnits);
+              const entryNum = Number(sigEntry);
+              const pctNum = Number(sigScenarioPct);
+              const stakeUsd =
+                Number.isFinite(unitsNum) && unitsNum > 0 && Number.isFinite(entryNum) && entryNum > 0
+                  ? computeRequiredBalanceUsd(unitsNum, entryNum)
+                  : 0;
+              const effectivePct =
+                Number.isFinite(pctNum) && pctNum > 0
+                  ? sigOutcome === 'loss'
+                    ? Math.min(100, pctNum)
+                    : pctNum
+                  : 0;
+              const deltaUsd = Number(((stakeUsd * effectivePct) / 100).toFixed(2));
+              const finalPayout =
+                sigOutcome === 'profit'
+                  ? Number((stakeUsd + deltaUsd).toFixed(2))
+                  : Number(Math.max(0, stakeUsd - deltaUsd).toFixed(2));
 
-            {/* Required Main Balance + Live Preview */}
-            <div className="rounded-xl bg-[#0E0E14] border border-[#23232F] p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-400">Required Main Balance</span>
-                <span className="font-mono-tabular font-bold text-white">
-                  {formatUsd(previewStakeUsd)}
-                </span>
-              </div>
-              <div className="text-[10px] text-zinc-500 font-mono-tabular">
-                Trade limits: {formatUsd(minTradeAmount)} – {formatUsd(maxTradeAmount)}
-              </div>
+              const desiredProfitNum = Number(targetProfitUsd);
+              const targetStakeNum = Number(targetStakeUsd);
+              const pctNeeded =
+                Number.isFinite(desiredProfitNum) &&
+                desiredProfitNum > 0 &&
+                Number.isFinite(targetStakeNum) &&
+                targetStakeNum > 0
+                  ? Number(((desiredProfitNum / targetStakeNum) * 100).toFixed(2))
+                  : null;
+              const helperExceedsLimit =
+                pctNeeded !== null &&
+                (pctNeeded > settings.maxProfitPct || pctNeeded < settings.minResultPct);
 
-              <div className="border-t border-[#23232F] pt-2 space-y-1 font-mono-tabular">
-                <div className="flex justify-between">
-                  <span className="text-zinc-400">
-                    Stake ({Number(sigUnits || 0)} × ${Number(sigEntry || 0)})
-                  </span>
-                  <span className="text-zinc-200">{formatUsd(previewStakeUsd)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-400">
-                    {sigOutcome === 'profit' ? 'Profit' : 'Loss'} ({previewResultPct}% of stake)
-                  </span>
-                  <span
-                    className={`font-bold ${
-                      sigOutcome === 'profit' ? 'text-[#22C55E]' : 'text-[#EF4444]'
-                    }`}
-                  >
-                    {sigOutcome === 'profit' ? '+' : '-'}
-                    {formatUsd(Math.abs(previewSettlement.pnl))}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-400">Final payout</span>
-                  <span className="text-white font-bold">
-                    {formatUsd(previewSettlement.finalPayout)}
-                  </span>
-                </div>
-              </div>
+              return (
+                <>
+                  {/* Required Main Balance + Live Payout Preview */}
+                  <div className="rounded-xl bg-[#0E0E14] border border-[#23232F] p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-zinc-400">Required Main Balance</span>
+                      <span className="font-mono-tabular font-bold text-white">
+                        {formatUsd(stakeUsd)}
+                      </span>
+                    </div>
 
-              <div className="border-t border-[#23232F] pt-2">
-                <div className="grid grid-cols-3 text-[10px] text-zinc-500 pb-1">
-                  <span>Stake</span>
-                  <span className="text-right">Profit / Loss</span>
-                  <span className="text-right">Final Payout</span>
-                </div>
-                <div className="space-y-1 font-mono-tabular text-[11px]">
-                  {[100, 500, 1000, 5000].map((sampleStake) => {
-                    const row = computeSignalSettlement({
-                      stakeUsd: sampleStake,
-                      scenarioOutcome: sigOutcome,
-                      scenarioPct: previewResultPct,
-                    });
-                    return (
-                      <div key={sampleStake} className="grid grid-cols-3">
-                        <span className="text-zinc-300">{formatUsd(sampleStake)}</span>
+                    <div className="pt-2 border-t border-[#23232F] space-y-1 text-[11px] font-mono-tabular">
+                      <div className="flex items-center justify-between">
+                        <span className="text-zinc-400">Stake (Units × Entry)</span>
+                        <span className="text-zinc-200">{formatUsd(stakeUsd)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-zinc-400">
+                          {sigOutcome === 'profit' ? 'Profit' : 'Loss'} (Stake × {effectivePct}%)
+                        </span>
                         <span
-                          className={`text-right font-semibold ${
+                          className={`font-bold ${
                             sigOutcome === 'profit' ? 'text-[#22C55E]' : 'text-[#EF4444]'
                           }`}
                         >
                           {sigOutcome === 'profit' ? '+' : '-'}
-                          {formatUsd(Math.abs(row.pnl))}
+                          {formatUsd(deltaUsd)}
                         </span>
-                        <span className="text-right text-white">{formatUsd(row.finalPayout)}</span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-zinc-400">Final payout</span>
+                        <span className="font-bold text-white">{formatUsd(finalPayout)}</span>
+                      </div>
+                    </div>
 
-            {/* Target profit helper */}
-            <div className="rounded-xl bg-[#1C1C26]/70 border border-[#2C2C3D] p-3 space-y-2">
-              <div className="text-xs font-semibold text-zinc-200">Target profit</div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] text-zinc-400 block mb-1">Desired profit ($)</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={targetProfitUsd}
-                    onChange={(e) => setTargetProfitUsd(e.target.value)}
-                    className="w-full min-h-[36px] rounded-xl bg-[#14141B] border border-[#2C2C3D] px-2.5 text-xs text-white font-mono-tabular"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-zinc-400 block mb-1">Stake ($)</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={targetStakeUsd}
-                    onChange={(e) => setTargetStakeUsd(e.target.value)}
-                    className="w-full min-h-[36px] rounded-xl bg-[#14141B] border border-[#2C2C3D] px-2.5 text-xs text-white font-mono-tabular"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-zinc-400 font-mono-tabular">
-                  Needed:{' '}
-                  <strong className="text-white">
-                    {targetNeededPct !== null ? `${targetNeededPct}%` : '—'}
-                  </strong>
-                </span>
-                <button
-                  type="button"
-                  disabled={targetNeededPct === null}
-                  onClick={() => {
-                    if (targetNeededPct === null) return;
-                    setSigOutcome('profit');
-                    setSigScenarioPct(String(targetNeededPct));
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-[#AB9FF2] text-[#0B0B0F] text-xs font-bold disabled:opacity-40"
-                >
-                  Apply
-                </button>
-              </div>
-              {targetNeededPct !== null &&
-                (targetNeededPct > settings.maxSignalProfitPct ||
-                  targetNeededPct < settings.minSignalResultPct) && (
-                  <div className="text-[11px] text-amber-300">
-                    Warning: {targetNeededPct}% is outside the current profit limit ({settings.minSignalResultPct}% to {settings.maxSignalProfitPct}%).
+                    <div className="pt-2 border-t border-[#23232F]">
+                      <div className="grid grid-cols-3 text-[10px] text-zinc-500 pb-1">
+                        <span>Stake</span>
+                        <span className="text-right">
+                          {sigOutcome === 'profit' ? 'Profit' : 'Loss'}
+                        </span>
+                        <span className="text-right">Final payout</span>
+                      </div>
+                      {[100, 500, 1000, 5000].map((sample) => {
+                        const d = Number(((sample * effectivePct) / 100).toFixed(2));
+                        const p =
+                          sigOutcome === 'profit'
+                            ? Number((sample + d).toFixed(2))
+                            : Number(Math.max(0, sample - d).toFixed(2));
+                        return (
+                          <div
+                            key={sample}
+                            className="grid grid-cols-3 text-[11px] font-mono-tabular py-0.5"
+                          >
+                            <span className="text-zinc-300">{formatUsd(sample)}</span>
+                            <span
+                              className={`text-right font-semibold ${
+                                sigOutcome === 'profit' ? 'text-[#22C55E]' : 'text-[#EF4444]'
+                              }`}
+                            >
+                              {sigOutcome === 'profit' ? '+' : '-'}
+                              {formatUsd(d)}
+                            </span>
+                            <span className="text-right text-white font-semibold">{formatUsd(p)}</span>
+                          </div>
+                        );
+                      })}
+                      <div className="text-[10px] text-zinc-500 pt-1">
+                        Leverage does not change the result (applies to stake only).
+                      </div>
+                    </div>
                   </div>
-                )}
-            </div>
+
+                  {/* Scripted Outcome */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[10px] text-zinc-400 block mb-1">Scenario Result</label>
+                      <select
+                        value={sigOutcome}
+                        onChange={(e) => setSigOutcome(e.target.value === 'loss' ? 'loss' : 'profit')}
+                        className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white"
+                      >
+                        <option value="profit">Profit (+)</option>
+                        <option value="loss">Loss (−)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-zinc-400 block mb-1">
+                        Result % ({minPct} to {maxPct})
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        value={sigScenarioPct}
+                        onChange={(e) => setSigScenarioPct(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white font-mono-tabular"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {/* Target Profit Helper */}
+                  <div className="rounded-xl bg-[#0E0E14] border border-[#23232F] p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-zinc-300">Target profit</span>
+                      {pctNeeded !== null && (
+                        <span className="font-mono-tabular text-[#AB9FF2] font-bold">
+                          {pctNeeded}% needed
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 items-end">
+                      <div>
+                        <label className="text-[10px] text-zinc-400 block mb-1">
+                          Desired profit ($)
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          value={targetProfitUsd}
+                          onChange={(e) => setTargetProfitUsd(e.target.value)}
+                          placeholder="e.g. 250"
+                          className="w-full min-h-[36px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-2.5 text-xs font-mono-tabular text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-zinc-400 block mb-1">Stake ($)</label>
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          value={targetStakeUsd}
+                          onChange={(e) => setTargetStakeUsd(e.target.value)}
+                          placeholder="100"
+                          className="w-full min-h-[36px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-2.5 text-xs font-mono-tabular text-white"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={pctNeeded === null}
+                        onClick={() => {
+                          if (pctNeeded === null) return;
+                          setSigOutcome('profit');
+                          setSigScenarioPct(String(pctNeeded));
+                        }}
+                        className="min-h-[36px] rounded-xl bg-[#AB9FF2] text-[#0B0B0F] font-bold text-xs disabled:opacity-40"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                    {helperExceedsLimit && (
+                      <div className="text-[11px] text-amber-300">
+                        Warning: {pctNeeded}% is outside current profit limit ({settings.minResultPct}% to{' '}
+                        {settings.maxProfitPct}%).
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             <input
               type="text"
@@ -1951,9 +1898,9 @@ export const CommunityRoomPage: React.FC = () => {
               className="w-full min-h-[40px] rounded-xl bg-[#1C1C26] border border-[#2C2C3D] px-3 text-sm text-white"
             />
 
-            {sigError && (
+            {sigFormError && (
               <div className="rounded-xl bg-red-500/15 border border-red-500/35 px-3 py-2 text-xs text-red-300">
-                {sigError}
+                {sigFormError}
               </div>
             )}
 
@@ -1962,7 +1909,7 @@ export const CommunityRoomPage: React.FC = () => {
               disabled={adminBusy}
               className="w-full min-h-[46px] rounded-2xl bg-[#AB9FF2] hover:bg-[#9687EB] text-[#0B0B0F] font-bold text-sm"
             >
-              {adminBusy ? 'Posting...' : 'Publish Training Signal'}
+              {adminBusy ? 'Posting...' : 'Publish Signal'}
             </button>
           </form>
         </div>

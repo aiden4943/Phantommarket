@@ -61,6 +61,9 @@ export interface PlatformSettings {
   maxDeposit: number;
   minWithdrawal: number;
   maxWithdrawal: number;
+  maxProfitPct: number;
+  maxLossPct: number;
+  minResultPct: number;
   withdrawalFee: number;
   gasFee: number;
   swapFeePct: number;

@@ -117,6 +117,9 @@
         "depositNetwork": { "type": "string", "maxLength": 64 },
         "startingBonus": { "type": "number" },
         "referralBonus": { "type": "number" },
+        "maxProfitPct": { "type": "number" },
+        "maxLossPct": { "type": "number" },
+        "minResultPct": { "type": "number" },
         "maintenanceMode": { "type": "boolean" }
       }
     },

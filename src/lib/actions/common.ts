@@ -5,26 +5,24 @@ import { friendlyErrorMessage } from '../firestoreErrors';
 
 import type { PlatformSettings } from '../../types';
 
-const LEGACY_CRYPTO_ADDR_RE = /^0x71c/i;
-const LEGACY_CRYPTO_NET_RE = /(erc-20|trc-20)/i;
+const LEGACY_CRYPTO_ADDR_RE = /^(0x71c|VIRT-)/i;
+const LEGACY_CRYPTO_NET_RE = /(erc-20|trc-20|virtual practice|virtual desk)/i;
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   minDeposit: 10,
   maxDeposit: 50000,
   minWithdrawal: 20,
   maxWithdrawal: 25000,
+  maxProfitPct: 1000,
+  maxLossPct: 100,
+  minResultPct: 0.5,
   withdrawalFee: 2.5,
   gasFee: 1.5,
   swapFeePct: 5,
-  minTradeAmount: 10,
-  maxTradeAmount: 10000,
-  maxSignalProfitPct: 1000,
-  maxSignalLossPct: 100,
-  minSignalResultPct: 0.5,
   defaultSignalDurations: [5, 15, 30, 60],
-  depositAddress: 'VIRT-DESK-LEDGER-01',
-  depositNetwork: 'Virtual Practice Ledger (USD Credit)',
-  startingBonus: 100,
+  depositAddress: 'DESK-USD-LEDGER-01',
+  depositNetwork: 'USD Desk Settlement',
+  startingBonus: 0,
   referralBonus: 15,
   maintenanceMode: false,
 };
@@ -43,31 +41,22 @@ export function normalizePlatformSettings(raw?: Record<string, unknown> | null):
       : rawNet;
   const rawSwapFee = Number(merged.swapFeePct);
   const swapFeePct = Number.isFinite(rawSwapFee) ? Math.min(50, Math.max(0, rawSwapFee)) : 5;
-  const rawMinTrade = Number(merged.minTradeAmount);
-  const minTradeAmount =
-    Number.isFinite(rawMinTrade) && rawMinTrade > 0
-      ? rawMinTrade
-      : DEFAULT_PLATFORM_SETTINGS.minTradeAmount;
-  const rawMaxTrade = Number(merged.maxTradeAmount);
-  const maxTradeAmount =
-    Number.isFinite(rawMaxTrade) && rawMaxTrade >= minTradeAmount
-      ? rawMaxTrade
-      : Math.max(minTradeAmount, DEFAULT_PLATFORM_SETTINGS.maxTradeAmount);
-  const rawMinResult = Number(merged.minSignalResultPct);
-  const minSignalResultPct =
-    Number.isFinite(rawMinResult) && rawMinResult > 0
-      ? rawMinResult
-      : DEFAULT_PLATFORM_SETTINGS.minSignalResultPct;
-  const rawMaxProfit = Number(merged.maxSignalProfitPct);
-  const maxSignalProfitPct =
+  const rawMaxProfit = Number(merged.maxProfitPct);
+  const maxProfitPct =
     Number.isFinite(rawMaxProfit) && rawMaxProfit > 0
-      ? Math.max(minSignalResultPct, rawMaxProfit)
-      : Math.max(minSignalResultPct, DEFAULT_PLATFORM_SETTINGS.maxSignalProfitPct);
-  const rawMaxLoss = Number(merged.maxSignalLossPct);
-  const maxSignalLossPct =
-    Number.isFinite(rawMaxLoss)
-      ? Math.min(100, Math.max(1, rawMaxLoss))
-      : DEFAULT_PLATFORM_SETTINGS.maxSignalLossPct;
+      ? rawMaxProfit
+      : DEFAULT_PLATFORM_SETTINGS.maxProfitPct;
+  const rawMaxLoss = Number(merged.maxLossPct);
+  const maxLossPct =
+    Number.isFinite(rawMaxLoss) && rawMaxLoss >= 1 && rawMaxLoss <= 100
+      ? rawMaxLoss
+      : DEFAULT_PLATFORM_SETTINGS.maxLossPct;
+  const rawMinResult = Number(merged.minResultPct);
+  const ceilingMin = Math.min(maxProfitPct, maxLossPct);
+  const minResultPct =
+    Number.isFinite(rawMinResult) && rawMinResult > 0 && rawMinResult <= ceilingMin
+      ? rawMinResult
+      : Math.min(DEFAULT_PLATFORM_SETTINGS.minResultPct, ceilingMin);
   const rawDurations = Array.isArray(merged.defaultSignalDurations)
     ? merged.defaultSignalDurations
         .map((d) => Math.round(Number(d)))
@@ -83,14 +72,12 @@ export function normalizePlatformSettings(raw?: Record<string, unknown> | null):
     maxDeposit: Number(merged.maxDeposit ?? DEFAULT_PLATFORM_SETTINGS.maxDeposit),
     minWithdrawal: Number(merged.minWithdrawal ?? DEFAULT_PLATFORM_SETTINGS.minWithdrawal),
     maxWithdrawal: Number(merged.maxWithdrawal ?? DEFAULT_PLATFORM_SETTINGS.maxWithdrawal),
+    maxProfitPct,
+    maxLossPct,
+    minResultPct,
     withdrawalFee: Number(merged.withdrawalFee ?? DEFAULT_PLATFORM_SETTINGS.withdrawalFee),
     gasFee: Number(merged.gasFee ?? DEFAULT_PLATFORM_SETTINGS.gasFee),
     swapFeePct,
-    minTradeAmount,
-    maxTradeAmount,
-    maxSignalProfitPct,
-    maxSignalLossPct,
-    minSignalResultPct,
     defaultSignalDurations,
     depositAddress,
     depositNetwork,

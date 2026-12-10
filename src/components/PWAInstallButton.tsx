@@ -46,7 +46,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
           <div className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
             <div className="w-full max-w-sm rounded-3xl bg-[#14141B] border border-[#23232F] p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-white">Install TomXTrade</h3>
+                <h3 className="text-lg font-bold text-white">Install PhantomTradex</h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}

@@ -174,51 +174,41 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(uid)/private/wallet;
     }
 
+    function settingsExists() {
+      return exists(/databases/$(database)/documents/settings/platform);
+    }
+
+    function settingsData() {
+      return get(/databases/$(database)/documents/settings/platform).data;
+    }
+
     function expectedReferralBonus() {
-      return exists(/databases/$(database)/documents/settings/platform)
-        ? get(/databases/$(database)/documents/settings/platform).data.referralBonus
+      return settingsExists() && ('referralBonus' in settingsData())
+        ? settingsData().referralBonus
         : 15;
     }
 
     function expectedSwapFeePct() {
-      return exists(/databases/$(database)/documents/settings/platform)
-        && ('swapFeePct' in get(/databases/$(database)/documents/settings/platform).data)
-        ? get(/databases/$(database)/documents/settings/platform).data.swapFeePct
+      return settingsExists() && ('swapFeePct' in settingsData())
+        ? settingsData().swapFeePct
         : 5;
     }
 
-    function expectedMinTradeAmount() {
-      return exists(/databases/$(database)/documents/settings/platform)
-        && ('minTradeAmount' in get(/databases/$(database)/documents/settings/platform).data)
-        ? get(/databases/$(database)/documents/settings/platform).data.minTradeAmount
-        : 10;
-    }
-
-    function expectedMaxTradeAmount() {
-      return exists(/databases/$(database)/documents/settings/platform)
-        && ('maxTradeAmount' in get(/databases/$(database)/documents/settings/platform).data)
-        ? get(/databases/$(database)/documents/settings/platform).data.maxTradeAmount
-        : 10000;
-    }
-
-    function expectedMinSignalResultPct() {
-      return exists(/databases/$(database)/documents/settings/platform)
-        && ('minSignalResultPct' in get(/databases/$(database)/documents/settings/platform).data)
-        ? get(/databases/$(database)/documents/settings/platform).data.minSignalResultPct
+    function minResultPct() {
+      return settingsExists() && ('minResultPct' in settingsData()) && settingsData().minResultPct is number
+        ? settingsData().minResultPct
         : 0.5;
     }
 
-    function expectedMaxSignalProfitPct() {
-      return exists(/databases/$(database)/documents/settings/platform)
-        && ('maxSignalProfitPct' in get(/databases/$(database)/documents/settings/platform).data)
-        ? get(/databases/$(database)/documents/settings/platform).data.maxSignalProfitPct
+    function maxProfitPct() {
+      return settingsExists() && ('maxProfitPct' in settingsData()) && settingsData().maxProfitPct is number
+        ? settingsData().maxProfitPct
         : 1000;
     }
 
-    function expectedMaxSignalLossPct() {
-      return exists(/databases/$(database)/documents/settings/platform)
-        && ('maxSignalLossPct' in get(/databases/$(database)/documents/settings/platform).data)
-        ? get(/databases/$(database)/documents/settings/platform).data.maxSignalLossPct
+    function maxLossPct() {
+      return settingsExists() && ('maxLossPct' in settingsData()) && settingsData().maxLossPct is number
+        ? settingsData().maxLossPct
         : 100;
     }
 
@@ -254,6 +244,43 @@ service cloud.firestore {
               getAfter(/databases/$(database)/documents/transactions/$(incoming().lastOpRef)).data.amount,
               swapAmt
             )
+          )
+        );
+    }
+
+    function isValidTradeCloseWalletUpdate(uid) {
+      let posPath = /databases/$(database)/documents/positions/$(incoming().lastOpRef);
+      let posBefore = get(posPath).data;
+      let posAfter = getAfter(posPath).data;
+      let closedMargin = posAfter.status == 'open' ? (posBefore.marginUsed - posAfter.marginUsed) : posBefore.marginUsed;
+      let closedSize = posAfter.status == 'open' ? (posBefore.sizeUsd - posAfter.sizeUsd) : posBefore.sizeUsd;
+      let rawPayout = closedMargin + posAfter.lastSettledPnl;
+      let expectedPayout = rawPayout > 0 ? rawPayout : 0;
+      let baseMain = existing().mainBalance >= 0 ? existing().mainBalance : 0;
+      let baseProfit = existing().tradeProfitBalance >= 0 ? existing().tradeProfitBalance : 0;
+      return isOwner(uid)
+        && isNotBannedOrFrozen(uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['mainBalance', 'tradeProfitBalance', 'lastOpType', 'lastOpRef', 'updatedAt'])
+        && incoming().lastOpType == 'trade_close'
+        && isValidId(incoming().lastOpRef)
+        && exists(posPath)
+        && posBefore.uid == uid
+        && posBefore.status == 'open'
+        && posAfter.status in ['open', 'closed', 'liquidated']
+        && closedMargin >= 0
+        && incoming().mainBalance >= 0
+        && approxEq(incoming().mainBalance, baseMain)
+        && incoming().tradeProfitBalance >= 0
+        && posAfter.lastSettledPnl >= -closedMargin - 0.02
+        && approxEq(incoming().tradeProfitBalance - baseProfit, expectedPayout)
+        && (
+          (
+            'isTrainingScenario' in posBefore
+            && posBefore.isTrainingScenario == true
+            && posAfter.lastSettledPnl <= (posBefore.marginUsed * (('scenarioPct' in posBefore ? posBefore.scenarioPct : 20) / 100.0)) + 0.05
+          ) || (
+            (!('isTrainingScenario' in posBefore) || posBefore.isTrainingScenario == false)
+            && posAfter.lastSettledPnl <= closedSize * 10
           )
         );
     }
@@ -337,9 +364,9 @@ service cloud.firestore {
           && isVerified()
           && !exists(walletPath(uid))
           && isValidWallet(incoming(), uid)
-          && incoming().mainBalance == 100
+          && incoming().mainBalance == 0
           && incoming().tradeProfitBalance == 0
-          && incoming().bonusClaimed == true
+          && incoming().bonusClaimed == false
           && incoming().totalDeposited == 0
           && incoming().totalWithdrawn == 0
           && incoming().updatedAt == request.time
@@ -465,43 +492,8 @@ service cloud.firestore {
                   + get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.fee
               )
             ) ||
-            // Branch 8: Trade Close / Partial Close / Auto Settlement
-            (
-              isOwner(uid)
-              && isNotBannedOrFrozen(uid)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['mainBalance', 'tradeProfitBalance', 'lastOpType', 'lastOpRef', 'updatedAt'])
-              && incoming().lastOpType == 'trade_close'
-              && isValidId(incoming().lastOpRef)
-              && exists(/databases/$(database)/documents/positions/$(incoming().lastOpRef))
-              && get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.uid == uid
-              && get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.status == 'open'
-              && getAfter(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.status in ['open', 'closed', 'liquidated']
-              && incoming().mainBalance >= 0
-              && incoming().mainBalance - existing().mainBalance >= 0
-              && incoming().mainBalance - existing().mainBalance <= get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.marginUsed + 0.02
-              && approxEq(
-                incoming().tradeProfitBalance - existing().tradeProfitBalance,
-                getAfter(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.lastSettledPnl
-              )
-              && (
-                (
-                  ('isTrainingScenario' in get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data)
-                  && get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.isTrainingScenario == true
-                  && incoming().tradeProfitBalance >= 0
-                  && getAfter(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.lastSettledPnl >= 0
-                  && getAfter(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.lastSettledPnl
-                    <= (get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.marginUsed
-                      * (get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.scenarioPct / 100.0)) + 0.02
-                ) || (
-                  (!('isTrainingScenario' in get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data)
-                    || get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.isTrainingScenario == false)
-                  && getAfter(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.lastSettledPnl
-                    >= -get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.marginUsed - 0.02
-                  && getAfter(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.lastSettledPnl
-                    <= get(/databases/$(database)/documents/positions/$(incoming().lastOpRef)).data.sizeUsd * 10
-                )
-              )
-            )
+            // Branch 8: Trade Close / Partial Close / Auto Settlement (payout goes to Trade Profit Balance)
+            isValidTradeCloseWalletUpdate(uid)
           );
 
         allow delete: if isValidId(uid) && isAdmin();
@@ -597,16 +589,11 @@ service cloud.firestore {
     match /settings/{docId} {
       allow get: if isValidId(docId) && isSignedIn();
       allow list: if isAdmin();
-      allow create, update: if isValidId(docId) && isAdmin()
-        && (
-          docId != 'platform' || (
-            (!('minTradeAmount' in incoming()) || (incoming().minTradeAmount is number && incoming().minTradeAmount > 0))
-            && (!('maxTradeAmount' in incoming()) || (incoming().maxTradeAmount is number && incoming().maxTradeAmount >= incoming().minTradeAmount))
-            && (!('minSignalResultPct' in incoming()) || (incoming().minSignalResultPct is number && incoming().minSignalResultPct > 0))
-            && (!('maxSignalProfitPct' in incoming()) || (incoming().maxSignalProfitPct is number && incoming().maxSignalProfitPct > 0))
-            && (!('maxSignalLossPct' in incoming()) || (incoming().maxSignalLossPct is number && incoming().maxSignalLossPct >= 1 && incoming().maxSignalLossPct <= 100))
-          )
-        );
+      allow create, update: if isValidId(docId)
+        && isAdmin()
+        && (!('minResultPct' in incoming()) || (incoming().minResultPct is number && incoming().minResultPct > 0))
+        && (!('maxProfitPct' in incoming()) || (incoming().maxProfitPct is number && incoming().maxProfitPct > 0))
+        && (!('maxLossPct' in incoming()) || (incoming().maxLossPct is number && incoming().maxLossPct >= 1 && incoming().maxLossPct <= 100));
       allow delete: if isValidId(docId) && isAdmin();
     }
 
@@ -696,21 +683,16 @@ service cloud.firestore {
         && incoming().uid == request.auth.uid
         && incoming().status in ['open', 'pending_limit']
         && incoming().side in ['buy', 'sell']
-        && incoming().sizeUsd is number && incoming().sizeUsd > 0 && incoming().sizeUsd <= 200000000
+        && incoming().sizeUsd is number && incoming().sizeUsd >= 0.5 && incoming().sizeUsd <= 100000000
         && incoming().leverage is number && incoming().leverage >= 1 && incoming().leverage <= 200
-        && incoming().marginUsed is number && incoming().marginUsed > 0
+        && incoming().marginUsed is number && incoming().marginUsed >= 0.01
         && incoming().fee is number && incoming().fee >= 0
         && incoming().openedAt == request.time
         && getAfter(walletPath(request.auth.uid)).data.lastOpRef == posId
         && (
-          (
-            (!('isTrainingScenario' in incoming()) || incoming().isTrainingScenario == false)
-            && incoming().sizeUsd >= expectedMinTradeAmount()
-            && incoming().sizeUsd <= expectedMaxTradeAmount()
-          ) || (
+          (!('isTrainingScenario' in incoming()) || incoming().isTrainingScenario == false)
+          || (
             incoming().isTrainingScenario == true
-            && incoming().marginUsed >= expectedMinTradeAmount()
-            && incoming().marginUsed <= expectedMaxTradeAmount()
             && 'signalId' in incoming()
             && isValidId(incoming().signalId)
             && exists(/databases/$(database)/documents/signals/$(incoming().signalId))
@@ -982,21 +964,19 @@ service cloud.firestore {
         && incoming().takeProfit is number && incoming().takeProfit > 0
         && incoming().stopLoss is number && incoming().stopLoss > 0
         && (
-          (incoming().direction == 'buy' && incoming().stopLoss < incoming().entry && incoming().takeProfit > incoming().entry) ||
-          (incoming().direction == 'sell' && incoming().takeProfit < incoming().entry && incoming().stopLoss > incoming().entry)
+          (incoming().direction == 'buy' && incoming().stopLoss < incoming().entry && incoming().takeProfit > incoming().entry)
+          || (incoming().direction == 'sell' && incoming().stopLoss > incoming().entry && incoming().takeProfit < incoming().entry)
         )
         && incoming().durationMinutes is number && incoming().durationMinutes >= 1 && incoming().durationMinutes <= 1440
         && incoming().expiresAt is timestamp && incoming().expiresAt > request.time
         && incoming().requiredUnits is number && incoming().requiredUnits > 0
-        && incoming().requiredBalanceUsd is number
-        && incoming().requiredBalanceUsd >= expectedMinTradeAmount()
-        && incoming().requiredBalanceUsd <= expectedMaxTradeAmount()
+        && incoming().requiredBalanceUsd is number && incoming().requiredBalanceUsd >= 0.5
         && incoming().scenarioOutcome in ['profit', 'loss']
         && incoming().scenarioPct is number
-        && incoming().scenarioPct >= expectedMinSignalResultPct()
+        && incoming().scenarioPct >= minResultPct()
         && (
-          (incoming().scenarioOutcome == 'profit' && incoming().scenarioPct <= expectedMaxSignalProfitPct()) ||
-          (incoming().scenarioOutcome == 'loss' && incoming().scenarioPct <= expectedMaxSignalLossPct())
+          (incoming().scenarioOutcome == 'profit' && incoming().scenarioPct <= maxProfitPct())
+          || (incoming().scenarioOutcome == 'loss' && incoming().scenarioPct <= maxLossPct() && incoming().scenarioPct <= 100)
         )
         && incoming().participantsCount == 0
         && (isAdmin() || (isValidId(incoming().communityId) && isRoomAdmin(incoming().communityId)));

@@ -7,7 +7,6 @@ import {
   Bell,
   BookOpen,
   CandlestickChart as ChartIcon,
-  FlaskConical,
   Gift,
   HelpCircle,
   Home,
@@ -90,25 +89,21 @@ export const SignInScreen: React.FC = () => {
       <div className="max-w-md w-full mx-auto pt-10 space-y-8">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-[#14141B] border border-[#23232F] flex items-center justify-center">
-            <span className="text-xl font-extrabold text-[#AB9FF2]">T</span>
+            <span className="text-xl font-extrabold text-[#AB9FF2]">P</span>
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight">TomXTrade</h1>
+            <h1 className="text-xl font-bold tracking-tight">PhantomTradex</h1>
             <p className="text-xs text-zinc-400">Multi-asset terminal &amp; trader desks</p>
           </div>
         </div>
 
         <div className="rounded-3xl bg-[#14141B] border border-[#23232F] p-6 sm:p-8 space-y-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#AB9FF2]/15 border border-[#AB9FF2]/30 text-[11px] font-semibold text-[#AB9FF2]">
-              <FlaskConical className="w-3.5 h-3.5" />
-              <span>Practice platform · virtual funds only</span>
-            </div>
             <h2 className="text-2xl font-bold tracking-tight text-balance">
               Trade live markets &amp; join verified desks
             </h2>
             <p className="text-sm text-zinc-400 leading-relaxed">
-              Sign in with Google for instant virtual portfolio access, real-time crypto &amp; FX charting, and timed training signals.
+              Sign in with Google for instant portfolio access, real-time crypto &amp; FX charting, and timed desk signals.
             </p>
           </div>
 
@@ -122,8 +117,8 @@ export const SignInScreen: React.FC = () => {
               <div className="text-[11px] text-zinc-400">Live Desks</div>
             </div>
             <div className="rounded-2xl bg-[#1C1C26] p-3">
-              <div className="text-base font-bold font-mono-tabular text-white">$100</div>
-              <div className="text-[11px] text-zinc-400">Virtual Credit</div>
+              <div className="text-base font-bold font-mono-tabular text-white">24/7</div>
+              <div className="text-[11px] text-zinc-400">Live Markets</div>
             </div>
           </div>
 
@@ -183,9 +178,9 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
         <div className="flex items-center justify-between">
           <Link to="/" onClick={onClose} className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-[#AB9FF2] text-[#0B0B0F] flex items-center justify-center font-extrabold text-sm">
-              T
+              P
             </div>
-            <span className="font-bold text-base tracking-tight">TomXTrade</span>
+            <span className="font-bold text-base tracking-tight">PhantomTradex</span>
           </Link>
           {onClose && (
             <button
@@ -197,11 +192,6 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
               <X className="w-5 h-5" />
             </button>
           )}
-        </div>
-
-        <div className="inline-flex items-center gap-1.5 w-full px-2.5 py-1.5 rounded-xl bg-[#AB9FF2]/10 border border-[#AB9FF2]/25 text-[11px] font-medium text-[#AB9FF2]">
-          <FlaskConical className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Practice platform · virtual funds only</span>
         </div>
 
         {/* Rich Profile Card */}
@@ -362,10 +352,6 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#14141B] border border-[#23232F] text-[11px] font-medium text-zinc-400">
-              <FlaskConical className="w-3 h-3 text-[#AB9FF2]" />
-              <span>Practice platform · virtual funds only</span>
-            </span>
             {isAnyAdmin && !location.pathname.startsWith('/admin') && (
               <Link
                 to="/admin"

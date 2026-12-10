@@ -40,10 +40,10 @@ export async function requestDeposit(params: {
 
     const settings = normalizePlatformSettings(settingsSnap.exists() ? settingsSnap.data() : null);
     if (settings.maintenanceMode) {
-      throw new Error('Virtual top-ups are temporarily paused during maintenance.');
+      throw new Error('Deposits are temporarily paused during maintenance.');
     }
 
-    const amount = safeNum(params.amount, Number(settings.minDeposit), Number(settings.maxDeposit), 'top-up amount');
+    const amount = safeNum(params.amount, Number(settings.minDeposit), Number(settings.maxDeposit), 'deposit amount');
     const network = sanitizeText(params.network, 64, String(settings.depositNetwork));
     const txNote = sanitizeText(params.txNote, 200, '');
 
@@ -71,7 +71,7 @@ export async function requestDeposit(params: {
       amount,
       balanceType: 'main',
       status: 'pending',
-      note: `Virtual top-up request (${network})`,
+      note: `Deposit request (${network})`,
       counterpartyUsername: '',
       createdAt: serverTimestamp(),
     });
@@ -80,8 +80,8 @@ export async function requestDeposit(params: {
     await Promise.all([
       createNotification({
         uid: user.uid,
-        title: 'Virtual Top-Up Pending Review',
-        message: `Your virtual top-up request of $${amount.toFixed(2)} has been submitted and is awaiting confirmation.`,
+        title: 'Deposit Pending Review',
+        message: `Your deposit request of $${amount.toFixed(2)} has been submitted and is awaiting confirmation.`,
         type: 'deposit_pending',
         link: '/wallet',
       }),
@@ -89,7 +89,7 @@ export async function requestDeposit(params: {
         category: 'deposit',
         actorUid: user.uid,
         actorUsername: String(userData.username),
-        summary: `@${userData.username} submitted a $${amount.toFixed(2)} virtual top-up request`,
+        summary: `@${userData.username} submitted a $${amount.toFixed(2)} deposit request`,
       }),
     ]);
 
@@ -114,9 +114,9 @@ export async function requestWithdrawal(params: {
 
     const amount = safeNum(params.amount, Number(settings.minWithdrawal), Number(settings.maxWithdrawal), 'withdrawal amount');
     const address = sanitizeText(params.address, 200);
-    const network = sanitizeText(params.network, 64, 'Virtual Practice Payout');
+    const network = sanitizeText(params.network, 64, 'Desk Payout');
     if (address.length < 4) {
-      throw new Error('Please enter a valid practice payout reference or destination.');
+      throw new Error('Please enter a valid payout reference or destination.');
     }
 
     const fee = Number(settings.withdrawalFee ?? 2.5);

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Clock, Edit3, FlaskConical, X } from 'lucide-react';
+import { Clock, Edit3, Radio, X } from 'lucide-react';
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { Link } from 'react-router-dom';
 import { ListSkeleton, SkeletonBox } from '../components/Skeleton';
@@ -12,6 +12,7 @@ import { handleFirestoreError, OperationType } from '../lib/firestoreErrors';
 import { formatDateTime, formatPrice, formatSignedUsd, formatUsd } from '../lib/format';
 import {
   computeScenarioDisplayPrice,
+  computeScenarioPnl,
   formatCountdown,
   scenarioFromPosition,
 } from '../lib/signalScenario';
@@ -102,6 +103,13 @@ export const PositionsPage: React.FC = () => {
 
   const calcUnrealized = (p: PositionRecord): number => {
     if (p.status !== 'open') return 0;
+    if (p.isTrainingScenario && p.signalExpiresAtMs && nowMs >= p.signalExpiresAtMs) {
+      return computeScenarioPnl({
+        marginUsed: p.marginUsed,
+        scenarioOutcome: p.scenarioOutcome === 'loss' ? 'loss' : 'profit',
+        scenarioPct: Number(p.scenarioPct ?? 20),
+      });
+    }
     const live = getMarkPrice(p);
     const pct = p.side === 'buy' ? (live - p.entryPrice) / p.entryPrice : (p.entryPrice - live) / p.entryPrice;
     return p.sizeUsd * pct;
@@ -146,12 +154,12 @@ export const PositionsPage: React.FC = () => {
         showToast('Pending limit order cancelled and margin returned.', 'info');
       } else if (closingPos.isTrainingScenario && (res.pnl ?? 0) < 0) {
         showToast(
-          `Signal settled (${formatSignedUsd(res.pnl ?? 0)} deducted from stake).`,
+          `Signal settled (${formatSignedUsd(res.pnl ?? 0)}; remaining stake moved to Trade Profit Balance).`,
           'info'
         );
       } else {
         showToast(
-          `Position closed (${formatSignedUsd(res.pnl ?? 0)} added to Trade Profit Balance).`,
+          `Position closed (${formatSignedUsd(res.pnl ?? 0)}; payout moved to Trade Profit Balance).`,
           (res.pnl ?? 0) >= 0 ? 'success' : 'info'
         );
       }
@@ -243,8 +251,8 @@ export const PositionsPage: React.FC = () => {
                       )}
                       {p.isTrainingScenario ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#AB9FF2]/15 border border-[#AB9FF2]/30 text-[10px] font-semibold text-[#AB9FF2]">
-                          <FlaskConical className="w-3 h-3" />
-                          <span>Training scenario</span>
+                          <Radio className="w-3 h-3" />
+                          <span>Timed signal</span>
                         </span>
                       ) : (
                         p.signalId && <span className="text-xs text-[#AB9FF2]">· Signal</span>
@@ -312,7 +320,7 @@ export const PositionsPage: React.FC = () => {
                           to={`/trade?coin=${p.coinId}${p.signalId ? `&signalId=${p.signalId}` : ''}`}
                           className="min-h-[40px] px-4 rounded-xl bg-[#1C1C26] border border-[#2C2C3D] text-xs font-semibold text-[#AB9FF2] flex items-center"
                         >
-                          View Scenario Chart
+                          View Signal Chart
                         </Link>
                         <span className="text-[11px] text-zinc-400">
                           Settles automatically when countdown hits 00:00

@@ -90,8 +90,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
           id: '/',
-          name: 'TomXTrade',
-          short_name: 'TomXTrade',
+          name: 'PhantomTradex',
+          short_name: 'PhantomTradex',
           description: 'Live markets, leveraged execution, wallet, and real-time trading communities.',
           theme_color: '#0B0B0F',
           background_color: '#0B0B0F',

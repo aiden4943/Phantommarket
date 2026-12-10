@@ -327,7 +327,7 @@ export const HomePage: React.FC = () => {
       </div>
 
       <p className="text-[11px] text-zinc-500 text-center pt-2">
-        Practice platform · virtual funds only. Normal market orders execute on live price feeds, while community signals run timed training scenarios.
+        Normal market orders execute on live price feeds, while community signals run timed desk trades.
       </p>
     </div>
   );

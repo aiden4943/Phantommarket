@@ -6,7 +6,6 @@ import {
   ArrowUpFromLine,
   Check,
   Copy,
-  FlaskConical,
   Search,
   Wallet,
 } from 'lucide-react';
@@ -49,7 +48,7 @@ export const WalletPage: React.FC = () => {
   // Withdraw form (virtual payout channels only)
   const [wdAmount, setWdAmount] = useState('50');
   const [wdAddress, setWdAddress] = useState('');
-  const [wdNetwork, setWdNetwork] = useState('Virtual Practice Payout');
+  const [wdNetwork, setWdNetwork] = useState('Desk Payout');
 
   // Transfer P2P form
   const [recipientInput, setRecipientInput] = useState('');
@@ -105,7 +104,7 @@ export const WalletPage: React.FC = () => {
     try {
       await navigator.clipboard.writeText(settings.depositAddress);
       setCopiedAddr(true);
-      showToast('Virtual funding reference copied', 'success');
+      showToast('Funding reference copied', 'success');
       setTimeout(() => setCopiedAddr(false), 2000);
     } catch {
       showToast('Copy failed. Please copy manually.', 'error');
@@ -116,7 +115,7 @@ export const WalletPage: React.FC = () => {
     e.preventDefault();
     const amt = Number(depAmount);
     if (!Number.isFinite(amt) || amt < settings.minDeposit || amt > settings.maxDeposit) {
-      showToast(`Virtual top-up must be between $${settings.minDeposit} and $${settings.maxDeposit}.`, 'error');
+      showToast(`Deposit must be between $${settings.minDeposit} and $${settings.maxDeposit}.`, 'error');
       return;
     }
     setBusy(true);
@@ -126,11 +125,11 @@ export const WalletPage: React.FC = () => {
         network: settings.depositNetwork,
         txNote: depNote,
       });
-      showToast('Virtual top-up request submitted and awaiting admin approval.', 'success');
+      showToast('Deposit request submitted and awaiting admin approval.', 'success');
       setDepNote('');
       setTab('overview');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to submit top-up request.', 'error');
+      showToast(err instanceof Error ? err.message : 'Unable to submit deposit request.', 'error');
     } finally {
       setBusy(false);
     }
@@ -150,7 +149,7 @@ export const WalletPage: React.FC = () => {
         address: wdAddress,
         network: wdNetwork,
       });
-      showToast('Virtual payout request submitted. Funds held pending approval.', 'success');
+      showToast('Withdrawal request submitted. Funds held pending approval.', 'success');
       setWdAddress('');
       setTab('overview');
     } catch (err) {
@@ -237,13 +236,9 @@ export const WalletPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Wallet</h1>
           <p className="text-sm text-zinc-400">
-            Virtual balances, top-up requests, swaps &amp; instant peer transfers
+            Balances, deposits, withdrawals, swaps &amp; instant peer transfers
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#AB9FF2]/12 border border-[#AB9FF2]/25 text-[11px] font-semibold text-[#AB9FF2]">
-          <FlaskConical className="w-3.5 h-3.5" />
-          <span>Practice platform · virtual funds only</span>
-        </span>
       </div>
 
       {/* Balances */}
@@ -261,7 +256,7 @@ export const WalletPage: React.FC = () => {
             </div>
           )}
           <div className="text-xs text-zinc-500">
-            Top-ups {formatUsd(wallet?.totalDeposited ?? 0)} · Payouts {formatUsd(wallet?.totalWithdrawn ?? 0)}
+            Deposits {formatUsd(wallet?.totalDeposited ?? 0)} · Withdrawals {formatUsd(wallet?.totalWithdrawn ?? 0)}
           </div>
         </div>
 
@@ -291,8 +286,8 @@ export const WalletPage: React.FC = () => {
       <div className="flex items-center gap-2 scroll-x-fade pb-1">
         {[
           { id: 'overview', label: 'Overview', icon: Wallet },
-          { id: 'deposit', label: 'Virtual Top-Up', icon: ArrowDownToLine },
-          { id: 'withdraw', label: 'Virtual Payout', icon: ArrowUpFromLine },
+          { id: 'deposit', label: 'Deposit', icon: ArrowDownToLine },
+          { id: 'withdraw', label: 'Withdraw', icon: ArrowUpFromLine },
           { id: 'transfer', label: 'Send to User', icon: ArrowLeftRight },
           { id: 'profit', label: 'Swap Balances', icon: ArrowLeftRight },
         ].map((t) => {
@@ -316,16 +311,16 @@ export const WalletPage: React.FC = () => {
         })}
       </div>
 
-      {/* Virtual Top-Up View (no real crypto addresses) */}
+      {/* Deposit View */}
       {activeTab === 'deposit' && (
         <form
           onSubmit={handleSubmitDeposit}
           className="rounded-3xl bg-[#14141B] border border-[#23232F] p-5 sm:p-6 space-y-5"
         >
           <div>
-            <h2 className="text-lg font-bold">Request Virtual Balance Top-Up</h2>
+            <h2 className="text-lg font-bold">Request Deposit</h2>
             <p className="text-xs text-zinc-400">
-              Practice limits: {formatUsd(settings.minDeposit)} – {formatUsd(settings.maxDeposit)} · Virtual USD credits are added to Main Balance upon admin approval
+              Limits: {formatUsd(settings.minDeposit)} – {formatUsd(settings.maxDeposit)} · Deposits are credited to Main Balance upon confirmation
             </p>
           </div>
 
@@ -347,14 +342,14 @@ export const WalletPage: React.FC = () => {
               </button>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Practice platform · virtual funds only. Do not send real cryptocurrency or external bank wires.
+              Include your username or transaction reference so your deposit can be matched promptly.
             </p>
           </div>
 
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-zinc-400">Virtual Top-Up Amount (USD)</span>
+                <span className="text-xs font-medium text-zinc-400">Deposit Amount (USD)</span>
                 <input
                   type="number"
                   step="0.01"
@@ -372,7 +367,7 @@ export const WalletPage: React.FC = () => {
                   type="text"
                   value={depNote}
                   onChange={(e) => setDepNote(e.target.value)}
-                  placeholder="e.g. Practice session credit refill"
+                  placeholder="e.g. Session credit refill"
                   className="w-full min-h-[46px] rounded-2xl bg-[#1C1C26] border border-[#2C2C3D] px-4 text-white focus:outline-none focus:border-[#AB9FF2]"
                 />
               </label>
@@ -396,19 +391,19 @@ export const WalletPage: React.FC = () => {
             disabled={busy}
             className="w-full min-h-[48px] rounded-2xl bg-[#AB9FF2] hover:bg-[#9687EB] text-[#0B0B0F] font-bold text-sm disabled:opacity-60"
           >
-            {busy ? 'Submitting...' : 'Request Virtual Top-Up'}
+            {busy ? 'Submitting...' : 'Request Deposit'}
           </button>
         </form>
       )}
 
-      {/* Virtual Payout View */}
+      {/* Withdraw View */}
       {activeTab === 'withdraw' && (
         <form
           onSubmit={handleSubmitWithdrawal}
           className="rounded-3xl bg-[#14141B] border border-[#23232F] p-5 sm:p-6 space-y-4"
         >
           <div>
-            <h2 className="text-lg font-bold">Request Virtual Payout</h2>
+            <h2 className="text-lg font-bold">Request Withdrawal</h2>
             <p className="text-xs text-zinc-400">
               Limits: {formatUsd(settings.minWithdrawal)} – {formatUsd(settings.maxWithdrawal)} · Processing Fee: {formatUsd(settings.withdrawalFee)}
             </p>
@@ -435,27 +430,27 @@ export const WalletPage: React.FC = () => {
                 onChange={(e) => setWdNetwork(e.target.value)}
                 className="w-full min-h-[46px] rounded-2xl bg-[#1C1C26] border border-[#2C2C3D] px-4 text-white focus:outline-none focus:border-[#AB9FF2]"
               >
-                <option value="Virtual Practice Payout">Virtual Practice Payout</option>
-                <option value="Practice Desk Settlement">Practice Desk Settlement</option>
-                <option value="Simulated Ledger Reference">Simulated Ledger Reference</option>
+                <option value="Desk Payout">Desk Payout</option>
+                <option value="Desk Settlement">Desk Settlement</option>
+                <option value="Desk Ledger Reference">Desk Ledger Reference</option>
               </select>
             </label>
           </div>
 
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-zinc-400">Practice Payout Reference / Label</span>
+            <span className="text-xs font-medium text-zinc-400">Payout Reference / Label</span>
             <input
               type="text"
               value={wdAddress}
               onChange={(e) => setWdAddress(e.target.value)}
-              placeholder="e.g. Practice Desk Settlement #01"
+              placeholder="e.g. Desk Settlement #01"
               className="w-full min-h-[46px] rounded-2xl bg-[#1C1C26] border border-[#2C2C3D] px-4 text-white focus:outline-none focus:border-[#AB9FF2]"
               required
             />
           </label>
 
           <div className="rounded-2xl bg-[#1C1C26] px-4 py-3 text-xs text-zinc-300 flex flex-wrap items-center justify-between gap-2">
-            <span>Total virtual hold on submit (amount + fee)</span>
+            <span>Total hold on submit (amount + fee)</span>
             <span className="font-mono-tabular font-bold text-white">
               {formatUsd((Number(wdAmount) || 0) + settings.withdrawalFee)}
             </span>
@@ -466,7 +461,7 @@ export const WalletPage: React.FC = () => {
             disabled={busy}
             className="w-full min-h-[48px] rounded-2xl bg-[#AB9FF2] hover:bg-[#9687EB] text-[#0B0B0F] font-bold text-sm disabled:opacity-60"
           >
-            {busy ? 'Processing...' : 'Submit Virtual Payout'}
+            {busy ? 'Processing...' : 'Submit Withdrawal'}
           </button>
         </form>
       )}
@@ -479,7 +474,7 @@ export const WalletPage: React.FC = () => {
         >
           <div>
             <h2 className="text-lg font-bold">Instant Peer Transfer</h2>
-            <p className="text-xs text-zinc-400">Send Main Balance virtual credits to any TomXTrade username or user ID</p>
+            <p className="text-xs text-zinc-400">Send Main Balance funds to any PhantomTradex username or user ID</p>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
@@ -643,7 +638,7 @@ export const WalletPage: React.FC = () => {
                 onClick={() => setTab('deposit')}
                 className="px-3 py-1.5 rounded-xl bg-[#AB9FF2] text-[#0B0B0F] font-bold text-xs shrink-0"
               >
-                Request Virtual Top-Up
+                Go to Deposit
               </button>
             </div>
           )}
@@ -676,11 +671,11 @@ export const WalletPage: React.FC = () => {
       {/* Pending Requests & Recent Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="space-y-3">
-          <h3 className="text-base font-bold">Recent Top-Ups &amp; Payouts</h3>
+          <h3 className="text-base font-bold">Recent Deposits &amp; Withdrawals</h3>
           <div className="rounded-3xl bg-[#14141B] border border-[#23232F] divide-y divide-[#23232F]">
             {[
-              ...deposits.map((d) => ({ ...d, kind: 'Top-Up' })),
-              ...withdrawals.map((w) => ({ ...w, kind: 'Payout' })),
+              ...deposits.map((d) => ({ ...d, kind: 'Deposit' })),
+              ...withdrawals.map((w) => ({ ...w, kind: 'Withdrawal' })),
             ]
               .slice(0, 8)
               .map((item) => (
@@ -707,7 +702,7 @@ export const WalletPage: React.FC = () => {
                 </div>
               ))}
             {deposits.length === 0 && withdrawals.length === 0 && (
-              <div className="p-6 text-center text-xs text-zinc-500">No top-up or payout requests yet.</div>
+              <div className="p-6 text-center text-xs text-zinc-500">No deposit or withdrawal requests yet.</div>
             )}
           </div>
         </div>
@@ -753,14 +748,6 @@ export const WalletPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Permanent practice footer */}
-      <footer className="rounded-2xl bg-[#14141B] border border-[#23232F] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
-        <span className="flex items-center gap-1.5 font-medium text-zinc-300">
-          <FlaskConical className="w-3.5 h-3.5 text-[#AB9FF2]" />
-          <span>Practice platform · virtual funds only</span>
-        </span>
-        <span>All balances, top-ups, payouts, and swaps represent simulated training credits.</span>
-      </footer>
     </div>
   );
 };

@@ -66,7 +66,7 @@ export const ReferralsPage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Refer &amp; Earn</h1>
         <p className="text-sm text-zinc-400">
-          Invite fellow traders to TomXTrade and earn {formatUsd(settings.referralBonus)} in Main Balance for each verified signup.
+          Invite fellow traders to PhantomTradex and earn {formatUsd(settings.referralBonus)} in Main Balance for each verified signup.
         </p>
       </div>
 

@@ -3,24 +3,21 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  FlaskConical,
   Lock,
+  Radio,
   TrendingDown,
   TrendingUp,
   Users,
   X,
 } from 'lucide-react';
-import { collection, limit, onSnapshot, query } from 'firebase/firestore';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { closeExpiredSignal } from '../lib/actions/communityActions';
 import { enterSignalTrade } from '../lib/actions/tradeActions';
-import { db } from '../lib/firebase';
-import { handleFirestoreError, OperationType } from '../lib/firestoreErrors';
-import { formatSignedUsd, formatUsd } from '../lib/format';
+import { formatUsd } from '../lib/format';
 import {
   computeRequiredBalanceUsd,
-  computeSignalSettlement,
+  computeScenarioPnl,
   formatCountdown,
   getSignalCreatedAtMs,
   getSignalExpiresAtMs,
@@ -33,7 +30,6 @@ interface SignalCardProps {
   signal: SignalData;
   participant?: SignalParticipant | null;
   compact?: boolean;
-  isAdminView?: boolean;
   onJoined?: () => void;
 }
 
@@ -41,27 +37,23 @@ export const SignalCard: React.FC<SignalCardProps> = ({
   signal,
   participant,
   compact = false,
-  isAdminView = false,
   onJoined,
 }) => {
-  const { wallet, isSiteAdmin, memberships, settings } = useAuth();
+  const { wallet, isSiteAdmin, memberships } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [showConfirm, setShowConfirm] = useState(false);
-  const [showParticipantsModal, setShowParticipantsModal] = useState(false);
-  const [participantsList, setParticipantsList] = useState<SignalParticipant[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [leverage, setLeverage] = useState(Number(signal.leverage || 10));
   const autoClosedRef = useRef(false);
 
-  const canInspectParticipants = Boolean(
-    isAdminView ||
-      isSiteAdmin ||
-      (memberships[signal.communityId]?.status === 'approved' &&
-        memberships[signal.communityId]?.role === 'admin')
-  );
+  const isSignalAdmin =
+    isSiteAdmin ||
+    (Boolean(signal.communityId) &&
+      memberships[signal.communityId]?.status === 'approved' &&
+      memberships[signal.communityId]?.role === 'admin');
 
   const expiresAtMs = useMemo(() => getSignalExpiresAtMs(signal), [signal]);
   const createdAtMs = useMemo(() => getSignalCreatedAtMs(signal), [signal]);
@@ -79,19 +71,15 @@ export const SignalCard: React.FC<SignalCardProps> = ({
     [signal.requiredBalanceUsd, requiredUnits, signal.entry]
   );
 
-  const minTradeAmount = Number(settings.minTradeAmount);
-  const maxTradeAmount = Number(settings.maxTradeAmount);
-  const outOfTradeLimits = requiredBalanceUsd < minTradeAmount || requiredBalanceUsd > maxTradeAmount;
-
   const mainBalance = Number(wallet?.mainBalance ?? 0);
   const insufficientBalance = mainBalance < requiredBalanceUsd;
 
   const outcome = signal.scenarioOutcome === 'loss' ? 'loss' : 'profit';
   const scenarioPct = Number(signal.scenarioPct ?? 20);
-  const projectedSettlement = useMemo(
+  const projectedPnl = useMemo(
     () =>
-      computeSignalSettlement({
-        stakeUsd: requiredBalanceUsd,
+      computeScenarioPnl({
+        marginUsed: requiredBalanceUsd,
         scenarioOutcome: outcome,
         scenarioPct,
       }),
@@ -117,35 +105,13 @@ export const SignalCard: React.FC<SignalCardProps> = ({
     }
   }, [remainingMs, signal.status, signal.id]);
 
-  useEffect(() => {
-    if (!canInspectParticipants || !showParticipantsModal) {
-      setParticipantsList([]);
-      return;
-    }
-    const unsub = onSnapshot(
-      query(collection(db, 'signals', signal.id, 'participants'), limit(100)),
-      (snap) => {
-        setParticipantsList(snap.docs.map((d) => d.data() as SignalParticipant));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, `signals/${signal.id}/participants`)
-    );
-    return unsub;
-  }, [canInspectParticipants, showParticipantsModal, signal.id]);
-
   const handleConfirmEntry = async () => {
     if (submitting || closed || participant || insufficientBalance) return;
-    if (outOfTradeLimits) {
-      showToast(
-        `Signal stake (${formatUsd(requiredBalanceUsd)}) must be between ${formatUsd(minTradeAmount)} and ${formatUsd(maxTradeAmount)}.`,
-        'error'
-      );
-      return;
-    }
     setSubmitting(true);
     try {
       await enterSignalTrade({ signalId: signal.id, leverage });
       showToast(
-        `Joined ${signal.pair} training signal ($${requiredBalanceUsd.toFixed(2)} staked from Main Balance).`,
+        `Joined ${signal.pair} signal ($${requiredBalanceUsd.toFixed(2)} staked from Main Balance).`,
         'success'
       );
       setShowConfirm(false);
@@ -160,12 +126,8 @@ export const SignalCard: React.FC<SignalCardProps> = ({
   const finalPnl = participant
     ? participant.settled
       ? Number(participant.pnl || 0)
-      : projectedSettlement.pnl
-    : projectedSettlement.pnl;
-
-  const returnedAfterLoss = participant
-    ? Math.max(0, Number((Number(participant.stakeUsd || 0) + finalPnl).toFixed(2)))
-    : 0;
+      : projectedPnl
+    : projectedPnl;
 
   return (
     <>
@@ -175,11 +137,11 @@ export const SignalCard: React.FC<SignalCardProps> = ({
         } ${compact ? 'p-3.5 space-y-2.5' : 'p-5 space-y-3.5'} flex flex-col justify-between`}
       >
         <div className="space-y-2.5">
-          {/* Top badges: Training scenario + live countdown / Closed */}
+          {/* Top badges: Timed signal + live countdown / Closed */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#AB9FF2]/12 border border-[#AB9FF2]/25 text-[10px] font-semibold text-[#AB9FF2]">
-              <FlaskConical className="w-3 h-3" />
-              <span>Training scenario</span>
+              <Radio className="w-3 h-3" />
+              <span>Timed signal</span>
             </span>
 
             {closed ? (
@@ -218,15 +180,11 @@ export const SignalCard: React.FC<SignalCardProps> = ({
                   {signal.direction.toUpperCase()} {signal.leverage}x
                 </span>
               </span>
-              {canInspectParticipants && (
-                <button
-                  type="button"
-                  onClick={() => setShowParticipantsModal(true)}
-                  className="text-[10px] text-[#AB9FF2] hover:underline flex items-center justify-end gap-1 mt-0.5 font-mono-tabular ml-auto"
-                >
+              {isSignalAdmin && (
+                <div className="text-[10px] text-zinc-500 flex items-center justify-end gap-1 mt-0.5 font-mono-tabular">
                   <Users className="w-3 h-3" />
                   <span>{signal.participantsCount || 0} joined</span>
-                </button>
+                </div>
               )}
             </div>
           </div>
@@ -257,7 +215,7 @@ export const SignalCard: React.FC<SignalCardProps> = ({
             </div>
           </div>
 
-          {/* Expected result & Required stake box */}
+          {/* Required stake box */}
           <div className="rounded-xl bg-[#0E0E14] border border-[#23232F] px-3 py-2 space-y-1.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -274,22 +232,16 @@ export const SignalCard: React.FC<SignalCardProps> = ({
                 </span>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#23232F]/70 text-[11px]">
-              <span className="text-zinc-400">
-                Expected result:{' '}
-                <strong
-                  className={`font-mono-tabular ${
-                    outcome === 'profit' ? 'text-[#22C55E]' : 'text-[#EF4444]'
-                  }`}
-                >
-                  {outcome === 'profit' ? '+' : '-'}
-                  {scenarioPct}%
-                </strong>{' '}
-                of your stake
+            <div className="flex items-center justify-between pt-1 border-t border-[#23232F]/70 text-[11px]">
+              <span className="text-zinc-400">Expected result</span>
+              <span
+                className={`font-mono-tabular font-bold ${
+                  outcome === 'profit' ? 'text-[#22C55E]' : 'text-[#EF4444]'
+                }`}
+              >
+                {outcome === 'profit' ? '+' : '-'}
+                {scenarioPct}% of your stake
               </span>
-            </div>
-            <div className="text-[10px] text-zinc-500 font-mono-tabular">
-              Limits: {formatUsd(minTradeAmount)} – {formatUsd(maxTradeAmount)}
             </div>
           </div>
 
@@ -318,9 +270,9 @@ export const SignalCard: React.FC<SignalCardProps> = ({
                         {formatUsd(Math.abs(finalPnl))}
                       </div>
                       <div className="text-[11px] opacity-80">
-                        {finalPnl >= 0
-                          ? 'Settled to Trade Profit Balance'
-                          : `${formatUsd(returnedAfterLoss)} returned to Main Balance`}
+                        {finalPnl < 0
+                          ? `Deducted from stake · ${formatUsd(Math.max(0, participant.stakeUsd - Math.abs(finalPnl)))} moved to Trade Profit Balance`
+                          : `${formatUsd(participant.stakeUsd + finalPnl)} (stake + profit) settled to Trade Profit Balance`}
                       </div>
                     </>
                   ) : (
@@ -357,15 +309,6 @@ export const SignalCard: React.FC<SignalCardProps> = ({
             </div>
           ) : (
             <div className="space-y-2">
-              {outOfTradeLimits && (
-                <div className="rounded-xl bg-red-500/10 border border-red-500/25 px-3 py-2 text-[11px] text-red-300 flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    Stake {formatUsd(requiredBalanceUsd)} is outside trade limits ({formatUsd(minTradeAmount)} – {formatUsd(maxTradeAmount)}).
-                  </span>
-                </div>
-              )}
-
               {insufficientBalance && (
                 <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-[11px] text-amber-200 flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5">
@@ -387,15 +330,11 @@ export const SignalCard: React.FC<SignalCardProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={insufficientBalance || outOfTradeLimits}
+                  disabled={insufficientBalance}
                   onClick={() => setShowConfirm(true)}
                   className="flex-1 min-h-[42px] rounded-xl bg-[#AB9FF2] hover:bg-[#9687EB] disabled:bg-[#1C1C26] disabled:text-zinc-500 text-[#0B0B0F] text-xs font-bold transition-colors"
                 >
-                  {outOfTradeLimits
-                    ? 'Outside Trade Limits'
-                    : insufficientBalance
-                      ? 'Main Balance Too Low'
-                      : 'Trade this signal'}
+                  {insufficientBalance ? 'Main Balance Too Low' : 'Trade this signal'}
                 </button>
                 <button
                   type="button"
@@ -417,7 +356,7 @@ export const SignalCard: React.FC<SignalCardProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[11px] text-[#AB9FF2] font-semibold">
-                  Training scenario · Virtual funds
+                  Timed signal · Main Balance
                 </span>
                 <h3 className="text-lg font-bold text-white">Confirm Signal Entry</h3>
               </div>
@@ -456,25 +395,16 @@ export const SignalCard: React.FC<SignalCardProps> = ({
                 </span>
               </div>
               <div className="flex justify-between font-mono-tabular">
-                <span className="text-zinc-400">Expected result</span>
-                <span
-                  className={`font-bold ${
-                    outcome === 'profit' ? 'text-[#22C55E]' : 'text-[#EF4444]'
-                  }`}
-                >
-                  {outcome === 'profit' ? '+' : '-'}
-                  {scenarioPct}% of stake ({formatSignedUsd(projectedSettlement.pnl)})
-                </span>
-              </div>
-              <div className="flex justify-between font-mono-tabular">
-                <span className="text-zinc-400">Final payout</span>
-                <span className="text-white font-semibold">
-                  {formatUsd(projectedSettlement.finalPayout)}
-                </span>
-              </div>
-              <div className="flex justify-between font-mono-tabular">
                 <span className="text-zinc-400">Available Main Balance</span>
                 <span className="text-zinc-200 font-semibold">{formatUsd(mainBalance)}</span>
+              </div>
+              <div className="flex justify-between font-mono-tabular">
+                <span className="text-zinc-400">Expected Result</span>
+                <span className={outcome === 'profit' ? 'text-[#22C55E] font-bold' : 'text-[#EF4444] font-bold'}>
+                  {outcome === 'profit' ? '+' : '-'}
+                  {scenarioPct}% ({outcome === 'profit' ? '+' : '-'}
+                  {formatUsd(Math.abs(projectedPnl))})
+                </span>
               </div>
             </div>
 
@@ -503,9 +433,9 @@ export const SignalCard: React.FC<SignalCardProps> = ({
 
             <p className="text-[11px] text-zinc-400 leading-relaxed">
               Stake is deducted from your <strong className="text-zinc-200">Main Balance only</strong>{' '}
-              (limits: {formatUsd(minTradeAmount)} – {formatUsd(maxTradeAmount)}). Leverage does not
-              change the result percentage. When the countdown ends, profit settles to Trade Profit
-              Balance or loss is deducted from your stake.
+              (Trade Profit Balance cannot be used). One entry per trader. When the countdown ends,
+              your remaining stake plus any profit moves to{' '}
+              <strong className="text-zinc-200">Trade Profit Balance</strong>.
             </p>
 
             <div className="flex gap-2">
@@ -518,68 +448,12 @@ export const SignalCard: React.FC<SignalCardProps> = ({
               </button>
               <button
                 type="button"
-                disabled={submitting || closed || insufficientBalance || outOfTradeLimits}
+                disabled={submitting || closed || insufficientBalance}
                 onClick={() => void handleConfirmEntry()}
                 className="flex-1 min-h-[44px] rounded-2xl bg-[#AB9FF2] hover:bg-[#9687EB] text-[#0B0B0F] text-xs font-bold disabled:opacity-50"
               >
                 {submitting ? 'Entering...' : `Stake ${formatUsd(requiredBalanceUsd)}`}
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Admin / Room Admin Participants Modal */}
-      {canInspectParticipants && showParticipantsModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#14141B] border border-[#23232F] p-5 space-y-4 max-h-[82dvh] flex flex-col">
-            <div className="flex items-center justify-between shrink-0">
-              <div>
-                <h3 className="text-base font-bold text-white">Signal Participants</h3>
-                <p className="text-xs text-zinc-400">
-                  {signal.pair} · {signal.participantsCount || participantsList.length} joined
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowParticipantsModal(false)}
-                className="p-2 rounded-xl bg-[#1C1C26] text-zinc-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="overflow-y-auto space-y-2 flex-1 pr-0.5">
-              {participantsList.length === 0 ? (
-                <div className="text-center py-8 text-xs text-zinc-400">
-                  No traders have joined this signal yet.
-                </div>
-              ) : (
-                participantsList.map((pt) => (
-                  <div
-                    key={pt.uid}
-                    className="rounded-2xl bg-[#1C1C26] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-white">@{pt.username}</div>
-                      <div className="text-[11px] font-mono-tabular text-zinc-400">
-                        Stake {formatUsd(pt.stakeUsd)} · {pt.settled ? 'Settled' : 'Active'}
-                      </div>
-                    </div>
-                    <div
-                      className={`font-bold font-mono-tabular ${
-                        pt.settled
-                          ? pt.pnl >= 0
-                            ? 'text-[#22C55E]'
-                            : 'text-[#EF4444]'
-                          : 'text-[#AB9FF2]'
-                      }`}
-                    >
-                      {pt.settled ? formatSignedUsd(pt.pnl) : 'Pending'}
-                    </div>
-                  </div>
-                ))
-              )}
             </div>
           </div>
         </div>
