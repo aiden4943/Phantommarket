@@ -1,0 +1,6 @@
+{
+  "name": "TomXTrade",
+  "description": "Mobile-first multi-asset trading platform with live markets, leveraged execution, wallet, and real-time trading communities.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
